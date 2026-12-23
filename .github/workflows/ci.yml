@@ -1,0 +1,32 @@
+# CI: offline verification + tests on every push/PR. No network, no secrets.
+# Activation: copy to .github/workflows/ci.yml via the web editor.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Rebuild offline from raw snapshot
+        run: python3 src/build.py --offline
+      - name: Verify manifest/raw/DB
+        run: python3 src/build.py --check
+      - name: Tests
+        run: |
+          pip install --quiet pytest
+          python3 -m pytest -q
