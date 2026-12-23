@@ -88,7 +88,7 @@ color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:13.
 .chart{width:100%;height:auto;display:block;direction:ltr}
 .chart .grid{stroke:#123c49}.chart .yearline{stroke:#1a4b59;stroke-dasharray:3 5}
 .chart .axis{fill:#93b8bd;font-size:15px}.chart .axis-note{fill:#7fa8ad;font-size:14px}
-.tables{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tables>*{min-width:0}
+.tables{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tbl-scroll{overflow-x:auto}.tbl-scroll table{min-width:760px}.tables>*{min-width:0}
 table{width:100%;border-collapse:collapse;font-size:14.5px}
 caption{text-align:right;font-weight:800;font-size:16px;padding-bottom:12px}
 th{color:var(--muted);font-weight:600;font-size:13px;text-align:right;padding:8px 10px;border-bottom:1px solid #1d5a68}
@@ -237,6 +237,42 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
     </div>
   </section>
 
+  <section aria-labelledby="unctad-h">
+    <h2 class="sec" id="unctad-h">شاهد ثانٍ مستقل: ربط الحاويات UNCTAD</h2>
+    <p class="sub2">مؤشر LSCI/PLSCI الربعي من جداول خطوط MDS Transmodal عبر UNCTADstat —
+    مصدر مختلف تماماً عن إشارة AIS، فيؤكد الاتجاه أو يناقضه بلا إعادة نشر.
+    حاويات فقط، ومتوسط العالم في ربع 2023 الأول = 100.</p>
+    <div class="kpis">
+      <div class="kpi hot"><div class="n">40.1</div>
+        <div class="l">LSCI سوريا — 2026-Q3 · ترتيب عالمي 97</div></div>
+      <div class="kpi"><div class="n" dir="ltr">+79.7%</div>
+        <div class="l">تغيّر سنوي في LSCI سوريا</div></div>
+      <div class="kpi"><div class="n">91.5</div>
+        <div class="l">PLSCI اللاذقية — 2026-Q3</div></div>
+      <div class="kpi"><div class="n">37.7</div>
+        <div class="l">PLSCI طرطوس — 2026-Q3 · بانياس بلا خطوط حاويات منتظمة</div></div>
+    </div>
+    <div class="panel"><div class="legend">
+      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2dd4bf"></span> سوريا LSCI</span>
+      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38bdf8"></span> اللاذقية PLSCI</span>
+      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b35e"></span> طرطوس PLSCI</span>
+    </div><svg class="chart" viewBox="0 0 1080 320" role="img" aria-label="مؤشر الربط البحري للحاويات UNCTAD لسوريا واللاذقية وطرطوس منذ 2006"><line x1="52" y1="280.0" x2="1066" y2="280.0" class="grid"/><text x="43" y="284.0" text-anchor="end" class="axis">0</text><line x1="52" y1="238.2" x2="1066" y2="238.2" class="grid"/><text x="43" y="242.2" text-anchor="end" class="axis">25</text><line x1="52" y1="196.5" x2="1066" y2="196.5" class="grid"/><text x="43" y="200.5" text-anchor="end" class="axis">50</text><line x1="52" y1="154.7" x2="1066" y2="154.7" class="grid"/><text x="43" y="158.7" text-anchor="end" class="axis">75</text><line x1="52" y1="112.9" x2="1066" y2="112.9" class="grid"/><text x="43" y="116.9" text-anchor="end" class="axis">100</text><line x1="52" y1="71.2" x2="1066" y2="71.2" class="grid"/><text x="43" y="75.2" text-anchor="end" class="axis">125</text><line x1="52" y1="29.4" x2="1066" y2="29.4" class="grid"/><text x="43" y="33.4" text-anchor="end" class="axis">150</text><text x="52.0" y="304" text-anchor="middle" class="axis">2006</text><text x="249.9" y="304" text-anchor="middle" class="axis">2010</text><text x="447.7" y="304" text-anchor="middle" class="axis">2014</text><text x="645.6" y="304" text-anchor="middle" class="axis">2018</text><text x="843.4" y="304" text-anchor="middle" class="axis">2022</text><text x="1041.3" y="304" text-anchor="middle" class="axis">2026</text><polyline points="52.0,196.1 64.4,194.7 76.7,196.4 89.1,197.9 101.5,204.2 113.8,205.2 126.2,188.8 138.6,188.8 150.9,170.3 163.3,181.4 175.7,182.5 188.0,193.7 200.4,198.7 212.8,204.3 225.1,181.4 237.5,188.7 249.9,194.8 262.2,200.8 274.6,202.5 287.0,186.5 299.3,185.3 311.7,187.4 324.0,187.8 336.4,186.2 348.8,189.0 361.1,189.7 373.5,190.3 385.9,202.2 398.2,200.8 410.6,199.1 423.0,202.6 435.3,211.4 447.7,213.5 460.1,213.5 472.4,212.8 484.8,217.4 497.2,211.0 509.5,210.4 521.9,220.7 534.3,219.2 546.6,226.1 559.0,229.7 571.4,225.0 583.7,224.2 596.1,217.9 608.5,239.7 620.8,230.1 633.2,224.2 645.6,221.9 657.9,229.8 670.3,230.0 682.7,224.1 695.0,227.0 707.4,227.7 719.8,225.8 732.1,225.9 744.5,228.4 756.9,228.4 769.2,229.9 781.6,229.9 794.0,230.0 806.3,235.5 818.7,234.6 831.0,238.3 843.4,236.7 855.8,236.7 868.1,236.7 880.5,237.1 892.9,236.7 905.2,236.6 917.6,236.6 930.0,237.5 942.3,241.4 954.7,237.7 967.1,234.6 979.4,233.8 991.8,231.6 1004.2,235.9 1016.5,242.7 1028.9,223.3 1041.3,197.9 1053.6,198.6 1066.0,213.0" fill="none" stroke="#2dd4bf" stroke-width="2.4"/><circle cx="1066.0" cy="213.0" r="4" fill="#2dd4bf"><title>سوريا LSCI 2026-Q3: 40.1</title></circle><polyline points="52.0,114.4 64.4,103.7 76.7,107.1 89.1,117.4 101.5,126.4 113.8,130.7 126.2,85.5 138.6,88.2 150.9,40.0 163.3,68.0 175.7,62.5 188.0,82.5 200.4,102.9 212.8,119.8 225.1,47.2 237.5,69.2 249.9,91.8 262.2,100.6 274.6,104.8 287.0,63.2 299.3,54.4 311.7,59.8 324.0,54.6 336.4,60.1 348.8,65.5 361.1,63.5 373.5,66.9 385.9,103.8 398.2,99.9 410.6,95.3 423.0,98.2 435.3,118.8 447.7,124.5 460.1,124.6 472.4,123.0 484.8,134.5 497.2,119.9 509.5,115.1 521.9,141.2 534.3,138.8 546.6,160.1 559.0,169.8 571.4,159.8 583.7,165.5 596.1,138.2 608.5,186.9 620.8,164.5 633.2,153.4 645.6,146.1 657.9,164.6 670.3,165.3 682.7,147.5 695.0,158.5 707.4,167.1 719.8,167.4 732.1,167.5 744.5,162.1 756.9,161.1 769.2,162.9 781.6,164.0 794.0,165.5 806.3,172.9 818.7,172.6 831.0,182.5 843.4,184.5 855.8,184.5 868.1,183.4 880.5,184.9 892.9,183.2 905.2,184.3 917.6,183.2 930.0,183.2 942.3,193.3 954.7,178.0 967.1,173.9 979.4,174.0 991.8,170.0 1004.2,182.7 1016.5,199.0 1028.9,146.7 1041.3,92.1 1053.6,104.5 1066.0,127.2" fill="none" stroke="#38bdf8" stroke-width="2.4"/><circle cx="1066.0" cy="127.2" r="4" fill="#38bdf8"><title>اللاذقية PLSCI 2026-Q3: 91.5</title></circle><polyline points="52.0,173.2 64.4,177.4 76.7,187.7 89.1,221.3 101.5,188.9 113.8,192.1 126.2,198.8 138.6,213.3 150.9,213.0 163.3,214.9 175.7,210.7 188.0,196.1 200.4,196.1 212.8,185.5 225.1,169.6 237.5,169.7 249.9,183.5 262.2,196.6 274.6,203.1 287.0,186.2 299.3,202.4 311.7,202.5 324.0,215.7 336.4,211.1 348.8,211.4 361.1,216.6 373.5,249.2 385.9,230.0 398.2,213.9 410.6,219.1 423.0,230.7 435.3,259.2 447.7,258.6 460.1,259.6 472.4,259.6 484.8,258.6 497.2,258.6 509.5,258.6 521.9,258.6 534.3,253.0 546.6,253.0 559.0,249.1 571.4,249.1 583.7,236.6 596.1,237.7 608.5,237.7 620.8,235.6 633.2,237.6 645.6,257.2 657.9,257.2 670.3,256.1 682.7,256.1 695.0,249.6 707.4,236.0 719.8,235.5 732.1,235.5 744.5,246.4 756.9,246.4 769.2,257.5 781.6,257.5 794.0,258.6 806.3,259.7 843.4,258.2 855.8,258.2 868.1,258.2 880.5,244.1 892.9,244.8 905.2,244.8 917.6,244.8 930.0,244.8 942.3,236.4 954.7,236.5 967.1,235.4 979.4,235.4 991.8,235.5 1004.2,208.4 1016.5,208.5 1028.9,205.3 1041.3,212.6 1053.6,214.8 1066.0,217.0" fill="none" stroke="#f0b35e" stroke-width="2.4"/><circle cx="1066.0" cy="217.0" r="4" fill="#f0b35e"><title>طرطوس PLSCI 2026-Q3: 37.7</title></circle></svg>
+    <p class="tbl-note">Source: UN Trade and Development (UNCTAD), UNCTADstat Data Centre, US.LSCI / US.PLSCI, based on MDS Transmodal data. CC BY 3.0 IGO. سُحب <span dir="ltr">2026-12-23</span> · بصمة الخام <span dir="ltr">0a7ce0bc0fd587cc…</span></p></div>
+  </section>
+  <section aria-labelledby="derived-h">
+    <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
+    <p class="sub2">حصة الأنواع والطن لكل نداء لسنة 2026 حتى الآن،
+    ومقارنة آخر 13 أسبوعاً بنفس الفترة قبل سنة، وانتظام أيام نداء الناقلات آخر 12 شهراً.
+    الأطنان <b>تقديرية بنموذج IMF من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة.</p>
+    <div class="panel tbl-scroll"><table><caption>مؤشرات مشتقة لكل ميناء — حتى <span dir="ltr">2026-12-18</span></caption>
+      <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة نوع</th>
+      <th class="num">طن تقديري/نداء</th><th class="num">13 أسبوعاً مقابل قبل سنة</th>
+      <th class="num">انتظام الناقلات</th></tr></thead><tbody><tr><td><span class="pr-dot" style="display:inline-block;background:#2dd4bf"></span> اللاذقية</td><td class="num">501</td><td>حاويات 48%</td><td class="num">5,318</td><td class="num">136 مقابل 100 (<span dir="ltr">+36.0%</span>)</td><td class="num">7 يوم · وسيط فجوة 4 يوم</td></tr><tr><td><span class="pr-dot" style="display:inline-block;background:#f0b35e"></span> بانياس</td><td class="num">32</td><td>بضائع عامة 97%</td><td class="num">894</td><td class="num">10 مقابل 7 (<span dir="ltr">+42.9%</span>)</td><td class="num">0 يوم</td></tr><tr><td><span class="pr-dot" style="display:inline-block;background:#38bdf8"></span> طرطوس</td><td class="num">727</td><td>بضائع عامة 55%</td><td class="num">8,246</td><td class="num">192 مقابل 140 (<span dir="ltr">+37.1%</span>)</td><td class="num">26 يوم · وسيط فجوة 9 يوم</td></tr></tbody></table>
+    <p class="tbl-note">الساحل كله آخر 13 أسبوعاً: 338 نداء مقابل 247
+    قبل سنة (<span dir="ltr">+36.8%</span>). انتظام الناقلات مؤشر أمن إمداد مرئي بـAIS فقط؛
+    بانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
+  </section>
+
   <section aria-labelledby="method-h">
     <h2 class="sec" id="method-h">كيف تقرأ هذا المؤشر</h2>
     <p class="sub2">حدود القياس جزء من الرقم، لا هامش عليه.</p>
@@ -261,9 +297,9 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
 </main>
 
 <footer><div class="wrap">
-  <span>Source: IMF, PortWatch — بيانات مجمّعة، استخدام غير تجاري.</span>
+  <span>Source: IMF, PortWatch — بيانات مجمّعة، استخدام غير تجاري.</span><span>UNCTAD LSCI/PLSCI — CC BY 3.0 IGO.</span>
   <span class="spacer"></span>
-  <span>سُحبت البيانات <span dir="ltr">2026-12-23</span> · بصمة الخام <span dir="ltr">bf2839285dd3f407…</span></span>
+  <span>سُحبت البيانات <span dir="ltr">2026-12-23</span> · بصمة الخام <span dir="ltr">2447819346837fcf…</span></span>
 </div></footer>
 
 <script>

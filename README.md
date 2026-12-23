@@ -13,11 +13,18 @@ https://fahad0samara.github.io/Syrian-Ports-Indicator/
   لا مخفية (تغطية ~62% في اللاذقية/طرطوس و~14% في بانياس؛ التفاصيل
   وجدول التدقيق في [`docs/AUDIT.md`](docs/AUDIT.md)).
 - حجوم الاستيراد/التصدير تقديرات نموذج IMF، لا حمولة فعلية.
+- **شاهد ثانٍ مستقل**: UNCTAD LSCI (سوريا) وPLSCI (اللاذقية/طرطوس)
+  ربعياً منذ 2006 من جداول خطوط MDS Transmodal — حاويات فقط،
+  CC BY 3.0 IGO، خام ببصمة في `data/raw/unctad_*.json.gz`.
+- **مشتقات**: حصة أنواع السفن، طن تقديري/نداء (مسمى تقديرياً)،
+  مقارنة 13 أسبوعاً بسنة سابقة، انتظام أيام نداء الناقلات.
 - غياب الإشارة ليس صفر حركة: بانياس صفر مرئي 2019–2023 رغم حركة رسمية.
 
 ## المصدر والترخيص
 
 - Source: **IMF, PortWatch** — بيانات مجمّعة، استخدام غير تجاري بشروط IMF.
+- Source: **UN Trade and Development (UNCTAD)**, UNCTADstat US.LSCI/US.PLSCI,
+  based on MDS Transmodal data. **CC BY 3.0 IGO**.
 - لا خام AIS ولا سفن منفردة في هذا المشروع، ولا كشط لأي مصدر.
 - الكود MIT ([`LICENSE`](LICENSE)). لا ترخيص CC BY على بيانات IMF.
 - الأرقام الرسمية للمقارنة: الهيئة العامة للموانئ والجمارك عبر SANA.
@@ -52,7 +59,7 @@ PortWatch بلا مفتاح.
 |---|---|
 | `src/build.py` | سحب، تحقق، حارس انكماش، قاعدة، ملخص، تدقيق فجوة، بيان |
 | `src/render.py` | توليد الموقع العربي (خريطة ساحل حقيقية، لوحات موانئ) |
-| `data/summary.json` | ملخص شهري/سنوي + `official_audit` |
+| `data/summary.json` | ملخص شهري/سنوي + `official_audit` + `unctad` + `derived` |
 | `data/manifest.json` | بيان البصمات والأحجام |
 | `data/raw/` | أحدث لقطة خام مضغوطة + سجل السحوبات |
 | `data/ports.db` | SQLite يومي (يُبنى محلياً، غير ملتزم) |

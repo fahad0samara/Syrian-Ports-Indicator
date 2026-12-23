@@ -17,7 +17,9 @@ Accumulation protection (aviation-project standard):
   no network (used by tests and disaster recovery).
 """
 import argparse
+import csv
 import gzip
+import io
 import hashlib
 import json
 import sqlite3
@@ -42,6 +44,19 @@ FIELDS = ("portid,portname,date,portcalls,portcalls_container,portcalls_dry_bulk
           "import_roro,export_roro,import_tanker,export_tanker,import_cargo,export_cargo")
 TYPE_FIELDS = ["portcalls_container", "portcalls_dry_bulk",
                "portcalls_general_cargo", "portcalls_roro", "portcalls_tanker"]
+TYPE_KEYS = {"portcalls_container": "container", "portcalls_dry_bulk": "dry_bulk",
+             "portcalls_general_cargo": "general_cargo", "portcalls_roro": "roro",
+             "portcalls_tanker": "tanker"}
+# UNCTADstat second witness: LSCI (Syria, M49 760) + PLSCI (SYLTK/SYTTS),
+# quarterly container connectivity from MDS Transmodal schedules - fully
+# independent of AIS. CC BY 3.0 IGO, keyless OData CSV (needs a UA header,
+# plain clients get Cloudflare 403 - verified 2026-12-23).
+UNCTAD_BASE = "https://unctadstat-api.unctad.org/datamart-api"
+UNCTAD_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+             "Chrome/120 Safari/537.36")
+UNCTAD_ATTRIBUTION = ("Source: UN Trade and Development (UNCTAD), UNCTADstat "
+                      "Data Centre, US.LSCI / US.PLSCI, based on MDS "
+                      "Transmodal data. CC BY 3.0 IGO.")
 
 # Official aggregates published by the General Authority for Ports and
 # Customs via SANA (periodic totals, no API). Reference check only.
@@ -125,7 +140,7 @@ def validate_rows(rows):
     return problems
 
 
-def summarize(rows, stamp, sha):
+def summarize(rows, stamp, sha, unctad=None):
     monthly_map = {}
     yearly = defaultdict(lambda: defaultdict(float))
     for r in rows:
@@ -156,7 +171,112 @@ def summarize(rows, stamp, sha):
                                     for k, v in yearly.items()},
                "monthly": monthly}
     summary["official_audit"] = official_audit(monthly)
+    summary["derived"] = derived_indicators(rows)
+    if unctad:
+        summary["unctad"] = unctad
     return summary
+
+
+
+def _unctad_csv(table):
+    req = urllib.request.Request(
+        f"{UNCTAD_BASE}/{table}/cur/Facts?$format=csv",
+        headers={"User-Agent": UNCTAD_UA})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        text = r.read().decode("utf-8-sig")
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def _qkey(label):
+    q, y = label.split()
+    return f"{y}-{q}"
+
+
+def fetch_unctad():
+    """Syria LSCI + Latakia/Tartous PLSCI quarterly series (real fetch)."""
+    lsci = []
+    for r in _unctad_csv("US.LSCI"):
+        if r.get("Economy_Code") == "760" and r.get("M6047_Value"):
+            lsci.append({"quarter": _qkey(r["Quarter_Label"]),
+                         "index": float(r["M6047_Value"]),
+                         "yoy_pct": float(r["M4023_Value"]) if r.get("M4023_Value") else None,
+                         "qoq_pct": float(r["M4024_Value"]) if r.get("M4024_Value") else None,
+                         "rank": int(float(r["M8004_Value"])) if r.get("M8004_Value") else None})
+    plsci = {}
+    for r in _unctad_csv("US.PLSCI"):
+        if r.get("Port_Code") in ("SYLTK", "SYTTS") and r.get("M6047_Value"):
+            plsci.setdefault(r["Port_Code"], []).append(
+                {"quarter": _qkey(r["Quarter_Label"]),
+                 "index": float(r["M6047_Value"])})
+    for v in plsci.values():
+        v.sort(key=lambda x: x["quarter"])
+    lsci.sort(key=lambda x: x["quarter"])
+    if len(lsci) < 80 or len(plsci.get("SYLTK", [])) < 80:
+        raise RuntimeError(f"UNCTAD series too short: LSCI {len(lsci)}, "
+                           f"PLSCI { {k: len(v) for k, v in plsci.items()} }")
+    return {"lsci_syria": lsci, "plsci": plsci}
+
+
+def latest_unctad_raw():
+    raws = sorted((ROOT / "data/raw").glob("unctad_lsci_plsci_*.json*"))
+    return raws[-1] if raws else None
+
+
+def load_unctad_snapshot():
+    raw = latest_unctad_raw()
+    if not raw:
+        return None, None
+    data = gzip.decompress(raw.read_bytes()) if raw.suffix == ".gz" \
+        else raw.read_bytes()
+    return json.loads(data), raw.name
+
+
+def derived_indicators(rows):
+    """PortWatch derivatives: type shares, estimated tonnes/call,
+    13-week YoY comparison, tanker-call regularity. Tonnes are IMF model
+    estimates from draught change - always labelled estimated."""
+    from datetime import timedelta
+    by_port = defaultdict(list)
+    for r in rows:
+        by_port[r["portid"]].append(r)
+    date_max = max(norm_date(r["date"]) for r in rows)
+    end = date.fromisoformat(date_max)
+    out = {"as_of": date_max, "ports": {}}
+    for pid, prows in by_port.items():
+        latest_year = date_max[:4]
+        yr = [r for r in prows if norm_date(r["date"]).startswith(latest_year)]
+        calls = sum(r.get("portcalls") or 0 for r in yr)
+        shares = {TYPE_KEYS[f]: (round(100 * sum(r.get(f) or 0 for r in yr) / calls, 1)
+                                 if calls else None) for f in TYPE_FIELDS}
+        tonnes = sum((r.get("import") or 0) + (r.get("export") or 0) for r in yr)
+        def window(a, b):
+            return sum(r.get("portcalls") or 0 for r in prows
+                       if a <= date.fromisoformat(norm_date(r["date"])) <= b)
+        cur13 = window(end - timedelta(days=90), end)
+        prev13 = window(end - timedelta(days=90 + 364), end - timedelta(days=364))
+        tanker_days = sorted(date.fromisoformat(norm_date(r["date"]))
+                             for r in prows if (r.get("portcalls_tanker") or 0) > 0)
+        recent_tanker = [d for d in tanker_days if d > end - timedelta(days=365)]
+        gaps = [(b - a).days for a, b in zip(recent_tanker, recent_tanker[1:])]
+        gaps_sorted = sorted(gaps)
+        median_gap = (gaps_sorted[len(gaps_sorted) // 2]
+                      if gaps_sorted else None)
+        out["ports"][pid] = {
+            "name": PORTS[pid], "year": latest_year, "calls": calls,
+            "type_shares_pct": shares,
+            "est_tonnes_per_call": round(tonnes / calls) if calls else None,
+            "est_tonnes_total": round(tonnes),
+            "calls_13w": cur13, "calls_13w_prev_year": prev13,
+            "calls_13w_yoy_pct": (round(100 * (cur13 / prev13 - 1), 1)
+                                  if prev13 else None),
+            "tanker_call_days_12m": len(recent_tanker),
+            "tanker_median_gap_days_12m": median_gap}
+    tot_cur = sum(v["calls_13w"] for v in out["ports"].values())
+    tot_prev = sum(v["calls_13w_prev_year"] for v in out["ports"].values())
+    out["coast_13w"] = {"calls": tot_cur, "prev_year": tot_prev,
+                        "yoy_pct": round(100 * (tot_cur / tot_prev - 1), 1)
+                        if tot_prev else None}
+    return out
 
 
 def official_audit(monthly):
@@ -194,7 +314,7 @@ def shrink_problems(new, old):
     return problems
 
 
-def write_db(rows, stamp, sha):
+def write_db(rows, stamp, sha, unctad=None):
     db = ROOT / "data/ports.db"
     tmp = ROOT / "data/ports.db.tmp"
     if tmp.exists():
@@ -222,6 +342,18 @@ def write_db(rows, stamp, sha):
                      ("source", "IMF PortWatch"),
                      ("attribution", "Source: IMF, PortWatch"),
                      ("license", "IMF terms, non-commercial")])
+    if unctad:
+        con.execute("CREATE TABLE unctad_lsci_syria (quarter TEXT PRIMARY KEY,"
+                    " idx REAL, yoy_pct REAL, qoq_pct REAL, rank INTEGER)")
+        con.executemany("INSERT INTO unctad_lsci_syria VALUES (?,?,?,?,?)",
+                        [(q["quarter"], q["index"], q["yoy_pct"], q["qoq_pct"],
+                          q["rank"]) for q in unctad["data"]["lsci_syria"]])
+        con.execute("CREATE TABLE unctad_plsci (port_code TEXT, quarter TEXT,"
+                    " idx REAL, PRIMARY KEY(port_code,quarter))")
+        con.executemany("INSERT INTO unctad_plsci VALUES (?,?,?)",
+                        [(code, q["quarter"], q["index"])
+                         for code, series in unctad["data"]["plsci"].items()
+                         for q in series])
     con.commit()
     ok = con.execute("PRAGMA integrity_check").fetchone()[0]
     con.close()
@@ -235,10 +367,13 @@ def sha256_file(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def write_manifest(summary, raw_name):
+def write_manifest(summary, raw_name, unctad_raw_name=None):
     files = []
-    for rel in [f"data/raw/{raw_name}", "data/raw/ledger.jsonl",
-                "data/summary.json", "index.html", "site/index.html"]:
+    rels = [f"data/raw/{raw_name}", "data/raw/ledger.jsonl",
+            "data/summary.json", "index.html", "site/index.html"]
+    if unctad_raw_name:
+        rels.append(f"data/raw/{unctad_raw_name}")
+    for rel in rels:
         p = ROOT / rel
         if p.exists():
             files.append({"path": rel, "sha256": sha256_file(p),
@@ -272,6 +407,16 @@ def check():
             if raw.suffix == ".gz" else raw.read_bytes()
         if hashlib.sha256(payload).hexdigest() != manifest["raw_sha256"]:
             problems.append("raw payload fingerprint mismatch")
+    if manifest.get("unctad", {}).get("raw_file"):
+        uraw = ROOT / manifest["unctad"]["raw_file"]
+        if not uraw.exists():
+            problems.append("missing UNCTAD raw snapshot")
+        else:
+            upayload = gzip.decompress(uraw.read_bytes()) \
+                if uraw.suffix == ".gz" else uraw.read_bytes()
+            if hashlib.sha256(upayload).hexdigest() != \
+                    manifest["unctad"]["raw_sha256"]:
+                problems.append("UNCTAD raw fingerprint mismatch")
     summary = json.loads((ROOT / "data/summary.json").read_text())
     if summary["rows"] != manifest["rows"] or \
             summary["date_max"] != manifest["date_max"]:
@@ -293,7 +438,7 @@ def latest_raw():
     return raws[-1] if raws else None
 
 
-def publish(rows, stamp, force=False):
+def publish(rows, stamp, force=False, unctad_live=True):
     problems = validate_rows(rows)
     if problems:
         raise SystemExit("validation failed:\n- " + "\n- ".join(problems[:20]))
@@ -302,7 +447,26 @@ def publish(rows, stamp, force=False):
                           "rows": rows},
                          ensure_ascii=False, sort_keys=True).encode()
     sha = hashlib.sha256(payload).hexdigest()
-    summary = summarize(rows, stamp, sha)
+    unctad_doc, unctad_stale = None, False
+    if unctad_live:
+        try:
+            unctad_doc = {"fetched_at": stamp, "source": "UNCTADstat",
+                          "attribution": UNCTAD_ATTRIBUTION,
+                          "data": fetch_unctad()}
+        except Exception as e:  # quarterly source: reuse snapshot, say so
+            print(f"UNCTAD fetch failed ({e}); reusing snapshot",
+                  file=sys.stderr)
+            unctad_doc, _ = load_unctad_snapshot()
+            unctad_stale = True
+    else:
+        unctad_doc, _ = load_unctad_snapshot()
+    unctad = None
+    if unctad_doc:
+        upayload = json.dumps(unctad_doc, ensure_ascii=False,
+                              sort_keys=True).encode()
+        unctad = {**unctad_doc, "raw_sha256": hashlib.sha256(upayload).hexdigest(),
+                  "stale": unctad_stale}
+    summary = summarize(rows, stamp, sha, unctad=unctad)
     old = None
     old_path = ROOT / "data/summary.json"
     if old_path.exists():
@@ -331,13 +495,26 @@ def publish(rows, stamp, force=False):
                             ensure_ascii=False) + "\n")
     (raw_dir / "SHA256SUMS.txt").write_text(
         f"{sha}  {raw_name} (sha256 of decompressed payload)\n")
-    write_db(rows, stamp, sha)
+    unctad_raw_name = None
+    if unctad:
+        unctad_raw_name = f"unctad_lsci_plsci_{unctad['fetched_at'][:10]}.json.gz"
+        upayload = json.dumps(
+            {k: unctad[k] for k in ("fetched_at", "source", "attribution", "data")},
+            ensure_ascii=False, sort_keys=True).encode()
+        (raw_dir / unctad_raw_name).write_bytes(gzip.compress(upayload, mtime=0))
+        for pth in raw_dir.glob("unctad_lsci_plsci_*.json*"):
+            if pth.name != unctad_raw_name:
+                pth.unlink()
+        summary["unctad"]["raw_file"] = f"data/raw/{unctad_raw_name}"
+        (ROOT / "data/summary.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=1))
+    write_db(rows, stamp, sha, unctad=unctad)
     (ROOT / "data/summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1))
     html = render_site(summary)
     (ROOT / "site/index.html").write_text(html)
     (ROOT / "index.html").write_text(html)
-    write_manifest(summary, raw_name)
+    write_manifest(summary, raw_name, unctad_raw_name)
     print(json.dumps({k: summary[k] for k in
                       ("rows", "date_min", "date_max", "total_portcalls")},
                      ensure_ascii=False))
@@ -369,7 +546,8 @@ def main(argv=None):
         data = gzip.decompress(raw.read_bytes()) if raw.suffix == ".gz" \
             else raw.read_bytes()
         doc = json.loads(data)
-        return publish(doc["rows"], doc["fetched_at"], force=args.force)
+        return publish(doc["rows"], doc["fetched_at"], force=args.force,
+                       unctad_live=False)
     stamp = datetime.now(timezone.utc).isoformat()
     return publish(fetch(), stamp, force=args.force)
 

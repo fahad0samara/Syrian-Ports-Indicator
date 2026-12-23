@@ -144,6 +144,105 @@ def _monthly_chart(monthly):
             f'aria-label="نداءات شهرية مرئية بإشارات AIS منذ 2024">{"".join(parts)}</svg>')
 
 
+def _lsci_chart(series, plsci):
+    """Quarterly UNCTAD connectivity lines, 2006Q1 -> latest."""
+    W,H,L,R,T,B=1080,320,52,14,16,40
+    pw,ph=W-L-R,H-T-B
+    allv=[q["index"] for q in series]+[q["index"] for v in plsci.values() for q in v]
+    ymax=max(allv)*1.1
+    n=len(series)
+    def pts(data):
+        idx={q["quarter"]:q["index"] for q in data}
+        out=[]
+        for i,q in enumerate(series):
+            v=idx.get(q["quarter"])
+            if v is None: continue
+            out.append((L+i*pw/max(n-1,1), T+ph-ph*v/ymax, q["quarter"], v))
+        return out
+    parts=[]
+    for gy in range(0,int(ymax)+1,25):
+        y=T+ph-ph*gy/ymax
+        parts.append(f'<line x1="{L}" y1="{y:.1f}" x2="{W-R}" y2="{y:.1f}" class="grid"/>'
+                     f'<text x="{L-9}" y="{y+4:.1f}" text-anchor="end" class="axis">{gy}</text>')
+    for i,q in enumerate(series):
+        if q["quarter"].endswith("Q1") and int(q["quarter"][:4])%4==2:
+            x=L+i*pw/max(n-1,1)
+            parts.append(f'<text x="{x:.1f}" y="{H-16}" text-anchor="middle" class="axis">{q["quarter"][:4]}</text>')
+    for data,colour,label in ((series,"#2dd4bf","سوريا LSCI"),
+                              (plsci.get("SYLTK",[]),"#38bdf8","اللاذقية PLSCI"),
+                              (plsci.get("SYTTS",[]),"#f0b35e","طرطوس PLSCI")):
+        pp=pts(data)
+        if not pp: continue
+        line=" ".join(f"{x:.1f},{y:.1f}" for x,y,_,_ in pp)
+        parts.append(f'<polyline points="{line}" fill="none" stroke="{colour}" stroke-width="2.4"/>')
+        x,y,q,v=pp[-1]
+        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{colour}"><title>{label} {q}: {v:.1f}</title></circle>')
+    return (f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+            f'aria-label="مؤشر الربط البحري للحاويات UNCTAD لسوريا واللاذقية وطرطوس منذ 2006">'
+            f'{"".join(parts)}</svg>')
+
+
+def _unctad_section(s):
+    u=s.get("unctad")
+    if not u: return ""
+    lsci=u["data"]["lsci_syria"]; plsci=u["data"]["plsci"]
+    last=lsci[-1]; lat=plsci["SYLTK"][-1]; tar=plsci["SYTTS"][-1]
+    stale=' <b>تنبيه: آخر سحب حي فشل، تُعرض أحدث لقطة محفوظة.</b>' if u.get("stale") else ""
+    return f"""<section aria-labelledby="unctad-h">
+    <h2 class="sec" id="unctad-h">شاهد ثانٍ مستقل: ربط الحاويات UNCTAD</h2>
+    <p class="sub2">مؤشر LSCI/PLSCI الربعي من جداول خطوط MDS Transmodal عبر UNCTADstat —
+    مصدر مختلف تماماً عن إشارة AIS، فيؤكد الاتجاه أو يناقضه بلا إعادة نشر.
+    حاويات فقط، ومتوسط العالم في ربع 2023 الأول = 100.{stale}</p>
+    <div class="kpis">
+      <div class="kpi hot"><div class="n">{last['index']:.1f}</div>
+        <div class="l">LSCI سوريا — {last['quarter']} · ترتيب عالمي {last['rank']}</div></div>
+      <div class="kpi"><div class="n" dir="ltr">{last['yoy_pct']:+.1f}%</div>
+        <div class="l">تغيّر سنوي في LSCI سوريا</div></div>
+      <div class="kpi"><div class="n">{lat['index']:.1f}</div>
+        <div class="l">PLSCI اللاذقية — {lat['quarter']}</div></div>
+      <div class="kpi"><div class="n">{tar['index']:.1f}</div>
+        <div class="l">PLSCI طرطوس — {tar['quarter']} · بانياس بلا خطوط حاويات منتظمة</div></div>
+    </div>
+    <div class="panel"><div class="legend">
+      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2dd4bf"></span> سوريا LSCI</span>
+      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38bdf8"></span> اللاذقية PLSCI</span>
+      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b35e"></span> طرطوس PLSCI</span>
+    </div>{_lsci_chart(lsci,plsci)}
+    <p class="tbl-note">{_esc(u['attribution'])} سُحب <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(u['raw_sha256'][:16])}…</span></p></div>
+  </section>"""
+
+
+def _derived_section(s):
+    d=s.get("derived")
+    if not d: return ""
+    rows=""
+    for pid,ar,latin,colour,*_ in PORT_META:
+        v=d["ports"][pid]; sh=v["type_shares_pct"]
+        top=max(sh,key=lambda k:sh[k] or 0)
+        rows+=(f'<tr><td><span class="pr-dot" style="display:inline-block;background:{colour}"></span> {ar}</td>'
+               f'<td class="num">{_fmt(v["calls"])}</td>'
+               f'<td>{TYPE_AR[top]} {sh[top]:.0f}%</td>'
+               f'<td class="num">{_fmt(v["est_tonnes_per_call"]) if v["est_tonnes_per_call"] else "—"}</td>'
+               f'<td class="num">{_fmt(v["calls_13w"])} مقابل {_fmt(v["calls_13w_prev_year"])}'
+               f' (<span dir="ltr">{v["calls_13w_yoy_pct"]:+.1f}%</span>)</td>'
+               f'<td class="num">{v["tanker_call_days_12m"]} يوم'
+               f'{" · وسيط فجوة "+str(v["tanker_median_gap_days_12m"])+" يوم" if v["tanker_median_gap_days_12m"] else ""}</td></tr>')
+    c=d["coast_13w"]
+    return f"""<section aria-labelledby="derived-h">
+    <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
+    <p class="sub2">حصة الأنواع والطن لكل نداء لسنة {d['ports']['port26']['year']} حتى الآن،
+    ومقارنة آخر 13 أسبوعاً بنفس الفترة قبل سنة، وانتظام أيام نداء الناقلات آخر 12 شهراً.
+    الأطنان <b>تقديرية بنموذج IMF من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة.</p>
+    <div class="panel tbl-scroll"><table><caption>مؤشرات مشتقة لكل ميناء — حتى <span dir="ltr">{_esc(d['as_of'])}</span></caption>
+      <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة نوع</th>
+      <th class="num">طن تقديري/نداء</th><th class="num">13 أسبوعاً مقابل قبل سنة</th>
+      <th class="num">انتظام الناقلات</th></tr></thead><tbody>{rows}</tbody></table>
+    <p class="tbl-note">الساحل كله آخر 13 أسبوعاً: {_fmt(c['calls'])} نداء مقابل {_fmt(c['prev_year'])}
+    قبل سنة (<span dir="ltr">{c['yoy_pct']:+.1f}%</span>). انتظام الناقلات مؤشر أمن إمداد مرئي بـAIS فقط؛
+    بانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
+  </section>"""
+
+
 CSS = """
 :root{--bg:#04141b;--panel:#07222c;--panel2:#092b37;--line:#123c49;--ink:#e6f2f2;
 --muted:#93b8bd;--faint:#7fa8ad;--teal:#2dd4bf;--amber:#f0b35e}
@@ -227,7 +326,7 @@ color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:13.
 .chart{width:100%;height:auto;display:block;direction:ltr}
 .chart .grid{stroke:#123c49}.chart .yearline{stroke:#1a4b59;stroke-dasharray:3 5}
 .chart .axis{fill:#93b8bd;font-size:15px}.chart .axis-note{fill:#7fa8ad;font-size:14px}
-.tables{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tables>*{min-width:0}
+.tables{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tbl-scroll{overflow-x:auto}.tbl-scroll table{min-width:760px}.tables>*{min-width:0}
 table{width:100%;border-collapse:collapse;font-size:14.5px}
 caption{text-align:right;font-weight:800;font-size:16px;padding-bottom:12px}
 th{color:var(--muted);font-weight:600;font-size:13px;text-align:right;padding:8px 10px;border-bottom:1px solid #1d5a68}
@@ -402,6 +501,9 @@ def render_site(s):
     </div>
   </section>
 
+  {_unctad_section(s)}
+  {_derived_section(s)}
+
   <section aria-labelledby="method-h">
     <h2 class="sec" id="method-h">كيف تقرأ هذا المؤشر</h2>
     <p class="sub2">حدود القياس جزء من الرقم، لا هامش عليه.</p>
@@ -426,7 +528,7 @@ def render_site(s):
 </main>
 
 <footer><div class="wrap">
-  <span>Source: IMF, PortWatch — بيانات مجمّعة، استخدام غير تجاري.</span>
+  <span>Source: IMF, PortWatch — بيانات مجمّعة، استخدام غير تجاري.</span><span>UNCTAD LSCI/PLSCI — CC BY 3.0 IGO.</span>
   <span class="spacer"></span>
   <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(s['raw_sha256'][:16])}…</span></span>
 </div></footer>

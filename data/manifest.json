@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "generated_at": "2026-12-23T13:09:20.633000+00:00",
+ "generated_at": "2026-12-23T13:17:29.324460+00:00",
  "source": "IMF PortWatch",
  "attribution": "Source: IMF, PortWatch",
  "rows": 8727,
@@ -8,32 +8,37 @@
  "date_max": "2026-12-18",
  "total_portcalls": 3415,
  "raw_file": "data/raw/portwatch_syria_2026-12-23.json.gz",
- "raw_sha256": "bf2839285dd3f407c6de3f719e978be5253b014733b46d4de6d3b4416eab7c9a",
+ "raw_sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
  "files": [
   {
    "path": "data/raw/portwatch_syria_2026-12-23.json.gz",
-   "sha256": "e809b0c319708d47f8ea6007433d3c559335f5e39d508558fdf94a1268486439",
-   "size": 63981
+   "sha256": "38366bc5b8913b6bf74b2f0b5935abc74cc212b6f58e6b79e9c685c9e5e2d165",
+   "size": 63980
   },
   {
    "path": "data/raw/ledger.jsonl",
-   "sha256": "f5acd30aca7a8fb925b73bc1c119bf35f95e9ec59dacc5ba869f23b8b8829d68",
-   "size": 744
+   "sha256": "1ce34e04be8e6a915fec966cd43403c8d84e1ef77775b32c0b200399f59c5eb9",
+   "size": 1488
   },
   {
    "path": "data/summary.json",
-   "sha256": "90ef551e0f3f29469366a932ef8934d80e63b870cc4ec2b73bb073077656885d",
-   "size": 71125
+   "sha256": "dbb0f8bf086b0a62c747366c3a1784c8aa26ffab6fdf2bf4b1885e0f659f3c59",
+   "size": 98968
   },
   {
    "path": "index.html",
-   "sha256": "3c78a5caccba90fa27c6099b869b873c10d3108024fac465d479ed4457bb741e",
-   "size": 208474
+   "sha256": "e67e7a83e35ab4661c65cc92af119cff52f331feff505b70ab15bcab5ba48788",
+   "size": 217673
   },
   {
    "path": "site/index.html",
-   "sha256": "3c78a5caccba90fa27c6099b869b873c10d3108024fac465d479ed4457bb741e",
-   "size": 208474
+   "sha256": "e67e7a83e35ab4661c65cc92af119cff52f331feff505b70ab15bcab5ba48788",
+   "size": 217673
+  },
+  {
+   "path": "data/raw/unctad_lsci_plsci_2026-12-23.json.gz",
+   "sha256": "d7c8840f660e46aeb9908eb06c9069d572826af0ec0f6abff3a8a88aeb32464c",
+   "size": 5464
   }
  ]
 }

@@ -125,3 +125,47 @@ def test_workflow_documented_no_secrets():
     assert "cron:" in wf and "workflow_dispatch" in wf
     assert "secrets." not in wf
     assert "src/build.py --check" in wf
+
+
+def test_unctad_second_witness():
+    s = summary()
+    u = s["unctad"]
+    assert "CC BY 3.0 IGO" in u["attribution"] and not u["stale"]
+    lsci = u["data"]["lsci_syria"]
+    assert len(lsci) >= 83 and lsci[0]["quarter"] == "2006-Q1"
+    assert lsci[-1]["quarter"] == "2026-Q3"
+    assert abs(lsci[-1]["index"] - 40.1) < 0.2 and lsci[-1]["rank"] == 97
+    assert abs(lsci[-2]["yoy_pct"] - 84.7) < 0.2  # 2026-Q2 headline
+    plsci = u["data"]["plsci"]
+    assert abs(plsci["SYLTK"][-1]["index"] - 91.5) < 0.2
+    assert abs(plsci["SYTTS"][-1]["index"] - 37.7) < 0.2
+    raw = R / u["raw_file"]
+    payload = gzip.decompress(raw.read_bytes())
+    assert hashlib.sha256(payload).hexdigest() == u["raw_sha256"]
+    c = sqlite3.connect(R / "data/ports.db")
+    assert c.execute("select count(*) from unctad_lsci_syria").fetchone()[0] == len(lsci)
+    assert c.execute("select count(*) from unctad_plsci").fetchone()[0] == \
+        sum(len(v) for v in plsci.values())
+
+
+def test_derived_indicators():
+    d = summary()["derived"]
+    assert d["as_of"] == summary()["date_max"]
+    for v in d["ports"].values():
+        assert abs(sum(v["type_shares_pct"].values()) - 100) < 0.6
+        assert v["est_tonnes_per_call"] > 0
+    lat = d["ports"]["port26"]
+    assert lat["type_shares_pct"]["container"] > 40  # container port
+    assert d["coast_13w"]["calls"] == sum(
+        v["calls_13w"] for v in d["ports"].values())
+    assert d["coast_13w"]["yoy_pct"] > 0
+    # Baniyas tankers are AIS-dark: zero visible tanker days is the honest
+    # published value, not an error.
+    assert d["ports"]["port2228"]["tanker_call_days_12m"] == 0
+
+
+def test_site_unctad_and_derived_sections():
+    h = (R / "site/index.html").read_text()
+    assert "شاهد ثانٍ مستقل" in h and "CC BY 3.0 IGO" in h
+    assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج IMF" in h
+    assert "40.1" in h and "91.5" in h
