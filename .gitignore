@@ -1,2 +1,4 @@
 data/ports.db
+data/ports.db.tmp
 __pycache__/
+.pytest_cache/

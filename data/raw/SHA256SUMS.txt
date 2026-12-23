@@ -1,1 +1,1 @@
-d49aa1105260bbb91b71540e0d73f4dd7c11b18a9898097e5be49ded4bf68bd7  portwatch_syria_2026-12-23.json
+bf2839285dd3f407c6de3f719e978be5253b014733b46d4de6d3b4416eab7c9a  portwatch_syria_2026-12-23.json.gz (sha256 of decompressed payload)

@@ -1,0 +1,39 @@
+{
+ "schema_version": 1,
+ "generated_at": "2026-12-23T13:09:20.633000+00:00",
+ "source": "IMF PortWatch",
+ "attribution": "Source: IMF, PortWatch",
+ "rows": 8727,
+ "date_min": "2019-01-01",
+ "date_max": "2026-12-18",
+ "total_portcalls": 3415,
+ "raw_file": "data/raw/portwatch_syria_2026-12-23.json.gz",
+ "raw_sha256": "bf2839285dd3f407c6de3f719e978be5253b014733b46d4de6d3b4416eab7c9a",
+ "files": [
+  {
+   "path": "data/raw/portwatch_syria_2026-12-23.json.gz",
+   "sha256": "e809b0c319708d47f8ea6007433d3c559335f5e39d508558fdf94a1268486439",
+   "size": 63981
+  },
+  {
+   "path": "data/raw/ledger.jsonl",
+   "sha256": "f5acd30aca7a8fb925b73bc1c119bf35f95e9ec59dacc5ba869f23b8b8829d68",
+   "size": 744
+  },
+  {
+   "path": "data/summary.json",
+   "sha256": "90ef551e0f3f29469366a932ef8934d80e63b870cc4ec2b73bb073077656885d",
+   "size": 71125
+  },
+  {
+   "path": "index.html",
+   "sha256": "3c78a5caccba90fa27c6099b869b873c10d3108024fac465d479ed4457bb741e",
+   "size": 208474
+  },
+  {
+   "path": "site/index.html",
+   "sha256": "3c78a5caccba90fa27c6099b869b873c10d3108024fac465d479ed4457bb741e",
+   "size": 208474
+  }
+ ]
+}

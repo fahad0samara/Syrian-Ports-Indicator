@@ -95,7 +95,7 @@ def _map(yearly, latest):
   <div class="map-fallback" hidden>تعذّر تحميل بلاطات الخريطة — النقاط في مواقعها الحقيقية على خلفية داكنة.</div>
   {''.join(markers)}
   <div class="map-attr">Imagery © Esri, Maxar, Earthstar Geographics</div>
-  <div class="map-scale">حجم الحلقة ∝ نداءات {latest}</div>
+  
 </div>"""
 
 
@@ -139,14 +139,14 @@ def _monthly_chart(monthly):
                          f'<line x1="{L+i*slot:.1f}" y1="{T}" x2="{L+i*slot:.1f}" '
                          f'y2="{T+ph}" class="yearline"/>')
     parts.append(f'<text x="{W-R}" y="{H-6}" text-anchor="end" class="axis-note">'
-                 f'آخر شهر ({months[-1]}) غير مكتمل — البيانات حتى 18 كانون الأول</text>')
+                 f'آخر شهر ({months[-1]}) غير مكتمل — شهر جزئي</text>')
     return (f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
             f'aria-label="نداءات شهرية مرئية بإشارات AIS منذ 2024">{"".join(parts)}</svg>')
 
 
 CSS = """
 :root{--bg:#04141b;--panel:#07222c;--panel2:#092b37;--line:#123c49;--ink:#e6f2f2;
---muted:#93b8bd;--faint:#5f888f;--teal:#2dd4bf;--amber:#f0b35e}
+--muted:#93b8bd;--faint:#7fa8ad;--teal:#2dd4bf;--amber:#f0b35e}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;overflow-x:hidden;background:radial-gradient(1100px 520px at 50% -80px,#07303c,#04141b 62%);
 color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,"Noto Kufi Arabic",Tahoma,sans-serif;
@@ -169,18 +169,18 @@ border-radius:14px;padding:15px 18px}
 .kpi .n{font-size:34px;font-weight:800;line-height:1.1}
 .kpi .l{color:var(--muted);font-size:13px;margin-top:3px}
 .kpi.hot{border-color:#155e52}.kpi.hot .n{color:var(--teal)}
-.console{display:grid;grid-template-columns:308px 1fr 308px;gap:14px;align-items:start}.console>*{min-width:0}
+.console{display:grid;grid-template-columns:308px 1fr 308px;gap:14px;align-items:stretch}.console>*{min-width:0}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
 .panel h2{font-size:15px;margin:0 0 4px;font-weight:800}
 .panel .sub{color:var(--faint);font-size:12.5px;margin:0 0 14px}
-.map-panel{padding:12px;overflow:hidden}
-.realmap{position:relative;width:100%;aspect-ratio:1/1.04;border-radius:10px;overflow:hidden;direction:ltr;background:linear-gradient(160deg,#06222e,#04141b)}
+.map-panel{padding:16px;overflow:hidden;display:flex;flex-direction:column;gap:12px}.detail[hidden]{display:none!important}.map-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.map-head h2{font-size:15px;margin:0}.map-head span{color:var(--faint);font-size:12.5px}.map-foot{display:flex;justify-content:space-between;gap:12px;color:var(--faint);font-size:12.5px;border-top:1px solid var(--line);padding-top:11px}.detail{height:100%;display:flex;flex-direction:column}.detail .types{margin-top:auto;padding-top:14px}
+.realmap{position:relative;width:100%;aspect-ratio:1/1.04;margin:auto 0;border-radius:10px;overflow:hidden;direction:ltr;background:linear-gradient(160deg,#06222e,#04141b)}
 .realmap .tile{position:absolute;object-fit:cover;filter:saturate(.72) brightness(.68) contrast(1.08)}
 .map-port{position:absolute;transform:translate(-50%,-50%);pointer-events:none;transition:opacity .15s}
 .map-port .ring{display:block;border:2.6px solid;border-radius:50%;transform:translate(-50%,-50%);position:absolute;left:50%;top:50%;box-shadow:0 0 18px rgba(0,0,0,.45)}
 .map-port .ring.dashed{border-style:dashed}
 .map-port .pin{position:absolute;left:50%;top:50%;width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #04141b}
-.map-label{position:absolute;transform:translate(18px,-50%);background:rgba(7,34,44,.94);border:1px solid #16414f;border-radius:9px;padding:5px 12px;display:flex;gap:8px;align-items:baseline;white-space:nowrap;transition:opacity .15s}
+.map-label{position:absolute;transform:translate(calc(-100% - 20px),-50%);background:rgba(7,34,44,.94);border:1px solid #16414f;border-radius:9px;padding:5px 12px;display:flex;gap:8px;align-items:baseline;white-space:nowrap;transition:opacity .15s}
 .map-label b{font-size:16px}.map-label span{font-size:17px;font-weight:800}.map-label small{color:#7fa8ad;font-size:11.5px}
 .map-attr{position:absolute;right:8px;bottom:6px;font-size:10.5px;color:#7fa8ad;background:rgba(4,20,27,.75);padding:1px 7px;border-radius:6px}
 .map-attr a{color:#9fc6cb}
@@ -206,11 +206,13 @@ border-radius:13px;padding:14px 15px;margin-bottom:11px;color:var(--ink);font:in
 .pr-meta{border-top:1px solid var(--line);margin-top:11px;padding-top:10px;color:var(--muted);font-size:13px}
 .pr-meta b{color:var(--ink)}
 .spark{width:100%;height:auto;display:block;margin-top:10px}
+.spark-years{display:flex!important;justify-content:space-between;direction:ltr;color:var(--faint);font-size:11px;margin-top:2px}
+.tbl-note{color:var(--faint);font-size:12.5px;margin:10px 2px 0}
 .detail-row{display:flex;justify-content:space-between;gap:14px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
 .detail-row:last-child{border-bottom:none}
 .detail-row .k{color:var(--muted)}.detail-row .v{font-weight:700;text-align:left}
 .typebar{display:grid;grid-template-columns:78px 1fr 44px;gap:10px;align-items:center;font-size:13px;margin:9px 0}
-.typebar .track{height:9px;background:#0a3440;border-radius:99px;overflow:hidden}
+.typebar .track{height:9px;background:#16414f;border-radius:99px;overflow:hidden}
 .typebar .fill{height:100%;border-radius:99px}
 .typebar .v{text-align:left;font-weight:700}
 section{padding:30px 0 6px}
@@ -224,7 +226,7 @@ color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:13.
 .legend button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .chart{width:100%;height:auto;display:block;direction:ltr}
 .chart .grid{stroke:#123c49}.chart .yearline{stroke:#1a4b59;stroke-dasharray:3 5}
-.chart .axis{fill:#7fa8ad;font-size:12.5px}.chart .axis-note{fill:#527f85;font-size:12px}
+.chart .axis{fill:#93b8bd;font-size:15px}.chart .axis-note{fill:#7fa8ad;font-size:14px}
 .tables{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tables>*{min-width:0}
 table{width:100%;border-collapse:collapse;font-size:14.5px}
 caption{text-align:right;font-weight:800;font-size:16px;padding-bottom:12px}
@@ -242,9 +244,9 @@ padding:16px 20px;color:#e3d3ac;font-size:14.5px;margin:16px 0 30px}.note b{colo
 footer{border-top:1px solid var(--line);padding:24px 0 38px;color:var(--faint);font-size:13px}
 footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
 @media (max-width:1020px){.console{grid-template-columns:1fr 1fr}.map-panel{grid-column:1/-1;order:-1}.coast{min-height:0}}
-@media (max-width:680px){.console,.tables,.method{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}
+@media (max-width:680px){.realmap{min-height:420px}.brand{font-size:14px}.chip{font-size:11.5px;padding:2px 8px}.console,.tables,.method{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}
 .kpi .n{font-size:27px}.chip.hide-s{display:none}.wrap{padding:0 14px}.topbar .wrap{padding:11px 14px}
-.map-label{transform:translate(10px,-50%);padding:4px 8px;gap:5px}.map-label b{font-size:13px}.map-label span{font-size:14px}.map-label small{display:none}table{font-size:13px}td,th{padding:7px 6px}.pr-num{font-size:34px}}
+.map-label{transform:translate(calc(-100% - 10px),-50%);padding:4px 8px;gap:5px}.map-label b{font-size:13px}.map-label span{font-size:14px}.map-label small{display:none}table{font-size:13px}td,th{padding:7px 6px}.pr-num{font-size:34px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
 """
 
@@ -281,9 +283,9 @@ def render_site(s):
   <span class="pr-head"><span class="pr-dot" style="background:{colour}"></span>
     <span class="pr-name">{ar}</span><span class="pr-latin">{latin}</span>{status}</span>
   <span class="pr-num">{_fmt(v)}</span>
-  <span class="pr-unit">نداء مرئي بـAIS في {latest} حتى 18 كانون الأول</span>
-  <span class="pr-delta" style="color:{colour}">▲ {delta:.0f}% <span>مقابل {prev} ({_fmt(pv)})</span></span>
-  {_spark(series, colour)}
+  <span class="pr-unit">نداء مرئي في {latest} حتى الآن</span>
+  <span class="pr-delta" style="color:{colour}"><span dir="ltr">+{delta:.0f}%</span> <span>مقابل {prev} ({_fmt(pv)})</span></span>
+  {_spark(series, colour)}<span class="spark-years"><span>{years[0]}</span><span>{latest}</span></span>
   <span class="pr-meta">أكثر الأنواع رصداً: <b>{dom[pid][0]}</b> — {_fmt(dom[pid][1])} نداء</span>
 </button>""")
 
@@ -304,7 +306,7 @@ def render_site(s):
   <div class="detail-row"><span class="k">حصته من الساحل</span><span class="v">{share:.0f}%</span></div>
   <div class="detail-row"><span class="k">آخر شهر ({last_month})</span><span class="v">{_fmt(pivot[last_month].get(pid,0))} نداء</span></div>
   <div class="detail-row"><span class="k">نداءات {prev}</span><span class="v">{_fmt(yearly[ar].get(prev,0))}</span></div>
-  <p class="sub" style="margin-top:16px">حسب نوع السفينة — {latest}</p>{bars}
+  <div class="types"><p class="sub">حسب نوع السفينة — {latest}</p>{bars}</div>
 </div>""")
 
     yrows = "".join(
@@ -323,6 +325,18 @@ def render_site(s):
         for pid, ar, latin, colour, *_ in PORT_META)
     growth = (totals[latest] - totals[prev]) / totals[prev] * 100 if totals[prev] else 0
 
+    audit_rows = "".join(
+        f'<tr><td>{_esc(a["label"])}</td><td class="num">{_fmt(a["official"])}</td>'
+        f'<td class="num">{_fmt(a["ais_visible"])}</td>'
+        f'<td class="num">{a["coverage_pct"]:.1f}%</td>'
+        f'<td>{_esc(a["period_note"])}</td></tr>'
+        for a in s.get("official_audit", []))
+    audit_table = (
+        '<div class="panel"><table><caption>تدقيق الفجوة: الرسمي مقابل المرئي بـAIS'
+        ' (هيئة الموانئ عبر SANA)</caption><thead><tr><th>الفترة</th>'
+        '<th class="num">رسمي</th><th class="num">مرئي بـAIS</th>'
+        '<th class="num">تغطية</th><th>ملاحظة الفترة</th></tr></thead>'
+        f'<tbody>{audit_rows}</tbody></table></div>') if audit_rows else ""
     return f"""<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -349,8 +363,8 @@ def render_site(s):
 
   <div class="kpis">
     <div class="kpi hot"><div class="n">{_fmt(totals[latest])}</div>
-      <div class="l">نداء في {latest} حتى 18 كانون الأول</div></div>
-    <div class="kpi"><div class="n">▲ {growth:.0f}%</div>
+      <div class="l">نداء في {latest} حتى <span dir="ltr">{_esc(s['date_max'])}</span></div></div>
+    <div class="kpi"><div class="n" dir="ltr">+{growth:.0f}%</div>
       <div class="l">مقابل {prev} ({_fmt(totals[prev])} نداء)</div></div>
     <div class="kpi"><div class="n">{_fmt(totals[years[-3]])}</div>
       <div class="l">نداء في {years[-3]}</div></div>
@@ -363,7 +377,7 @@ def render_site(s):
       <h2>الموانئ</h2><p class="sub">اختر ميناءً لتفصيله على الخريطة واللوحة</p>
       {''.join(rows)}
     </aside>
-    <div class="panel map-panel">{_map(yearly, latest)}</div>
+    <div class="panel map-panel"><div class="map-head"><h2>الساحل السوري</h2><span>رصد AIS فضائي</span></div>{_map(yearly, latest)}<div class="map-foot"><span>الحلقة ∝ نداءات {latest}</span><span>بانياس: حلقة متقطعة = تغطية ناقصة</span></div></div>
     <aside class="panel" aria-label="تفصيل الميناء المختار">{''.join(details)}</aside>
   </div>
 
@@ -380,7 +394,7 @@ def render_site(s):
       <div class="panel"><table><caption>نداءات سنوية مرئية بـAIS</caption>
         <thead><tr><th>السنة</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
         <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
-        <tbody>{yrows}</tbody></table></div>
+        <tbody>{yrows}</tbody></table><p class="tbl-note">الصفر يعني لا نداء مرئياً مسجلاً في AIS، لا غياب حركة فعلياً.</p></div>
       <div class="panel"><table><caption>آخر 12 شهراً</caption>
         <thead><tr><th>الشهر</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
         <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
@@ -403,6 +417,7 @@ def render_site(s):
         <li>التجارة البرية أو الاستهلاك أو النشاط العسكري.</li>
       </ul></div>
     </div>
+    {audit_table}
     <div class="note"><b>بانياس والفجوة الرسمية:</b> أرقام بانياس هنا ناقصة بشدة لأن
     ناقلاتها غالباً تُطفئ AIS. الأرقام الرسمية أعلى بكثير من المرصود
     (2,918 سفينة في اللاذقية وطرطوس خلال سنتين، و381 ناقلة في بانياس)
@@ -413,7 +428,7 @@ def render_site(s):
 <footer><div class="wrap">
   <span>Source: IMF, PortWatch — بيانات مجمّعة، استخدام غير تجاري.</span>
   <span class="spacer"></span>
-  <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة الخام {_esc(s['raw_sha256'][:16])}…</span>
+  <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(s['raw_sha256'][:16])}…</span></span>
 </div></footer>
 
 <script>
@@ -429,6 +444,7 @@ document.querySelectorAll('[data-select]').forEach(function(btn){{
       el.hidden=el.getAttribute('data-detail')!==pid;}});
     document.querySelectorAll('.map-port,.map-label').forEach(function(el){{
       el.style.opacity=el.getAttribute('data-port')===pid?'':'0.3';}});
+    if(window.innerWidth<680){{var d=document.querySelector('[data-detail="'+pid+'"]');if(d)d.scrollIntoView({{behavior:'smooth',block:'start'}});}}
   }});
 }});
 document.querySelectorAll('[data-toggle]').forEach(function(btn){{

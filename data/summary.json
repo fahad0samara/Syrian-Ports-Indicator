@@ -1,9 +1,10 @@
 {
- "fetched_at": "2026-12-23T12:47:39.739394+00:00",
- "raw_sha256": "d49aa1105260bbb91b71540e0d73f4dd7c11b18a9898097e5be49ded4bf68bd7",
+ "fetched_at": "2026-12-23T13:09:20.633000+00:00",
+ "raw_sha256": "bf2839285dd3f407c6de3f719e978be5253b014733b46d4de6d3b4416eab7c9a",
  "rows": 8727,
  "date_min": "2019-01-01",
  "date_max": "2026-12-18",
+ "total_portcalls": 3415,
  "yearly_portcalls": {
   "اللاذقية": {
    "2019": 212.0,
@@ -3780,6 +3781,38 @@
    "roro": 4.0,
    "import_est": 76916.0,
    "export_est": 451.0
+  }
+ ],
+ "official_audit": [
+  {
+   "id": "h1_2026_lat_tart",
+   "label": "اللاذقية وطرطوس — النصف الأول 2026",
+   "official": 945,
+   "unit": "سفينة",
+   "period_note": "فترة مطابقة تماماً",
+   "ais_visible": 590.0,
+   "coverage_pct": 62.4,
+   "gap": 355.0
+  },
+  {
+   "id": "two_years_lat_tart",
+   "label": "اللاذقية وطرطوس — سنتان حتى كانون الأول 2026",
+   "official": 2918,
+   "unit": "سفينة",
+   "period_note": "الرسمي «سنتان» بلا حدود دقيقة؛ المقارنة 2025-01 حتى آخر شهر متاح، تقريبية",
+   "ais_visible": 2020.0,
+   "coverage_pct": 69.2,
+   "gap": 898.0
+  },
+  {
+   "id": "two_years_baniyas",
+   "label": "بانياس — ناقلات سنتان (310 استيراد + 71 تصدير)",
+   "official": 381,
+   "unit": "ناقلة",
+   "period_note": "نفس فترة السنتين التقريبية؛ بانياس أشد نقصاً (AIS مطفأ)",
+   "ais_visible": 55.0,
+   "coverage_pct": 14.4,
+   "gap": 326.0
   }
  ]
 }
