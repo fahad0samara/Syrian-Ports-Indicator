@@ -518,3 +518,28 @@ def test_partial_marks_and_small_base_warning_on_site():
         assert "قاعدة صغيرة" in h
     # growth card must declare the same-period comparison
     assert "نفس الفترة" in h
+
+def test_coast_shares_one_decimal_and_coverage_range_consistent():
+    # Whole-percent coast shares summed to 101% (40+3+58) unexplained;
+    # one decimal plus a rounding note, recomputed from the summary so
+    # a legitimate refresh cannot break this.
+    s = summary()
+    h = (R / "site/index.html").read_text()
+    shown = [float(x) for x in re.findall(
+        r'حصته من الساحل</span><span class="v">([0-9]+\.[0-9])%', h)]
+    assert len(shown) == len(build.PORTS)
+    latest = s["date_max"][:4]
+    coast = sum(v.get(latest, 0) for v in s["yearly_portcalls"].values())
+    if coast:
+        expected = sorted(round(100 * v.get(latest, 0) / coast, 1)
+                          for v in s["yearly_portcalls"].values())
+        assert sorted(shown) == expected
+        # three values rounded to 0.1: residue at most 0.15 from 100
+        assert abs(sum(shown) - 100) <= 0.15
+    assert "بسبب التقريب" in h
+    # README must state the same Latakia/Tartus coverage range as
+    # AUDIT, not collapse it to its low end (~62% vs ~62-69%).
+    pat = r"~(\d+)–(\d+)% في اللاذقية/طرطوس"
+    readme = re.search(pat, (R / "README.md").read_text())
+    audit = re.search(pat, (R / "docs/AUDIT.md").read_text())
+    assert readme and audit and readme.groups() == audit.groups()
