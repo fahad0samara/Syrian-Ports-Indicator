@@ -437,13 +437,18 @@ def render_site(s):
             f'<span class="v">{_fmt(agg[t])}</span></div>'
             for t in sorted(TYPE_AR, key=lambda t: -agg[t]))
         share = yearly[ar].get(latest, 0) / totals[latest] * 100 if totals[latest] else 0
+        # One decimal: whole-percent shares summed to 101% (40+3+58)
+        # with no explanation; 39.8+2.5+57.7 reads true, and the note
+        # below covers any future 99.9/100.1 rounding residue.
         details.append(f"""<div class="detail" data-detail="{pid}"{' hidden' if i else ''}>
   <h2>{ar} <span class="pr-latin">{latin}</span></h2>
   <p class="sub">تفصيل {latest} — اضغط ميناءً في القائمة للتبديل</p>
   <div class="detail-row"><span class="k">نداءات {latest}{partial_year_mark}</span><span class="v">{_fmt(yearly[ar].get(latest,0))}</span></div>
-  <div class="detail-row"><span class="k">حصته من الساحل</span><span class="v">{share:.0f}%</span></div>
+  <div class="detail-row"><span class="k">حصته من الساحل</span><span class="v">{share:.1f}%</span></div>
   <div class="detail-row"><span class="k">آخر شهر ({last_month}){partial_month_mark}</span><span class="v">{_fmt(pivot[last_month].get(pid,0))} نداء</span></div>
   <div class="detail-row"><span class="k">نداءات {prev} (سنة كاملة)</span><span class="v">{_fmt(yearly[ar].get(prev,0))}</span></div>
+  <p class="tbl-note">حصص الموانئ من الساحل مقرّبة إلى عُشر نقطة مئوية؛
+  قد لا يجمع مجموعها 100% تماماً بسبب التقريب.</p>
   <div class="types"><p class="sub">حسب نوع السفينة — {latest}</p>{bars}</div>
 </div>""")
 
