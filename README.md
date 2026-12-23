@@ -18,25 +18,48 @@ https://fahad0samara.github.io/Syrian-Ports-Indicator/
 - **شاهد ثانٍ مستقل**: UNCTAD LSCI (سوريا) وPLSCI (اللاذقية/طرطوس)
   ربعياً منذ 2006 من جداول خطوط MDS Transmodal — حاويات فقط،
   CC BY 3.0 IGO، خام نصي ببصمة في `data/raw/unctad_*.json`.
-- **مشتقات**: حصة أنواع السفن، طن تقديري/نداء (مسمى تقديرياً)،
-  مقارنة 13 أسبوعاً بسنة سابقة، انتظام أيام نداء الناقلات.
+- **مشتقات**: حصة أنواع السفن من المرئي، طن تقديري
+  (استيراد+تصدير)/نداء (مسمى تقديرياً)، مقارنة 13 أسبوعاً بسنة
+  سابقة، وإيقاع رصد أيام نداء الناقلات — مع تاريخ آخر ناقلة مرئية
+  والفجوة المفتوحة منذها دائماً (اللاذقية: آخر ناقلة مرئية
+  2026-02-19، أي قبل 302 يوماً من 2026-12-18، رغم وسيط فجوة مغلقة
+  3.5 يوم؛ الوسيط وحده كان يخفي الانقطاع). هذا إيقاع رصد فقط،
+  لا مقياس إمداد.
 - غياب الإشارة ليس صفر حركة: بانياس صفر مرئي 2019–2023 رغم حركة رسمية.
 
 ## المصدر والترخيص
 
-- Source: **IMF, PortWatch** — بيانات مجمّعة، استخدام غير تجاري بشروط IMF.
-- Source: **UN Trade and Development (UNCTAD)**, UNCTADstat US.LSCI/US.PLSCI,
-  based on MDS Transmodal data. **CC BY 3.0 IGO**.
-- لا خام AIS ولا سفن منفردة في هذا المشروع، ولا كشط لأي مصدر.
-- الكود MIT ([`LICENSE`](LICENSE)). لا ترخيص CC BY على بيانات IMF.
+- Sources: **Kpler; UN Global Platform; IMF PortWatch
+  (portwatch.imf.org)** — المنشور هنا مشتقات مجمّعة محوّلة فقط
+  (تجميع شهري/سنوي ومؤشرات مشتقة). **الخام اليومي لا يُعاد نشره**:
+  نسخته المحلية للعمل فقط ومستثناة بـ`.gitignore`، لأن شروط IMF لا
+  تحسم حق إعادة نشر السلسلة اليومية الخام أو السحب المنهجي.
+  إعادة الاستخدام بشروط
+  [IMF](https://www.imf.org/en/about/copyright-and-terms)،
+  وإعادة التوزيع التجاري بإذن مسبق عبر `copyright@imf.org`.
+  لا ترخيص CC BY على بيانات IMF.
+- Source: **United Nations Trade and Development Data Hub**
+  (UNCTADstat US.LSCI/US.PLSCI, based on MDS Transmodal data) —
+  [**CC BY 3.0 IGO**](https://creativecommons.org/licenses/by/3.0/igo/).
+  القيم المعروضة مشتقة/محوّلة من السلسلة المصدر، وخامها الربعي
+  منشور في `data/raw/unctad_*.json` كما يسمح الترخيص.
+- لا خام AIS ولا سفن منفردة في هذا المشروع، ولا كشط لأي مصدر
+  (السحب من API رسمي).
+- الكود وحده MIT ([`LICENSE`](LICENSE) يرسم الحدود ملفياً ويستثني
+  بيانات IMF وUNCTAD والصور والأرقام الرسمية صراحة).
 - الأرقام الرسمية للمقارنة: الهيئة العامة للموانئ والجمارك عبر SANA.
-- خريطة الموقع: Imagery © Esri, Maxar, Earthstar Geographics.
+- خريطة الموقع: **Sentinel-2 cloudless by EOX IT Services GmbH
+  (Contains modified Copernicus Sentinel data 2016) —
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**،
+  بلاطات بعيدة تُحمَّل من EOX في المتصفح ولا تُخزَّن في المستودع.
+  (أُزيلت بلاطات Esri المخزّنة والمضمّنة في 2026-12-23 لأن شروط
+  Esri تحظر تخزين بلاطاتها وإعادة توزيعها.)
 
 ## التشغيل
 
 ```bash
 python3 src/build.py            # سحب حي من PortWatch + بناء كل شيء
-python3 src/build.py --offline  # إعادة بناء من أحدث لقطة خام، بلا شبكة
+python3 src/build.py --offline  # إعادة بناء بلا شبكة: من الخام المحلي إن وُجد، وإلا من المشتقات المنشورة
 python3 src/build.py --check    # تحقق البيان/البصمات/القاعدة
 python3 -m pytest -q            # اختبارات (بلا شبكة)
 ```
@@ -52,9 +75,11 @@ PortWatch بلا مفتاح.
   التفعيل وخطوات النسخ عبر المتصفح في [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 - **حارس انكماش**: أي سحب أصغر من المنشور (صفوف/`date_max`/مجموع) يُرفض
   ولا يُكتب شيء؛ الفشل يفتح Issue تنبيه واحداً.
-- **بيان بصمات**: `data/manifest.json` يدرج كل ملف منشور بـSHA-256 وحجمه؛
-  الخام النصي غير المضغوط (JSON) في `data/raw/` مع `SHA256SUMS.txt`
-  وسجل كل سحب في `data/raw/ledger.jsonl`.
+- **بيان بصمات**: `data/manifest.json` يدرج كل ملف **منشور**
+  بـSHA-256 وحجمه مع الإسناد الكامل وبيان التحويل؛ خام IMF اليومي
+  ليس فيه لأنه لا يُنشر (بصمته تبقى للمنشأ فقط). `SHA256SUMS.txt`
+  يغطي خام UNCTAD المنشور وحده، وسجل كل سحب (بيانات وصفية فقط،
+  بلا صفوف خام) في `data/raw/ledger.jsonl`.
 
 ## بنية المشروع
 
@@ -64,7 +89,7 @@ PortWatch بلا مفتاح.
 | `src/render.py` | توليد الموقع العربي (خريطة ساحل حقيقية، لوحات موانئ) |
 | `data/summary.json` | ملخص شهري/سنوي + `official_audit` + `unctad` + `derived` |
 | `data/manifest.json` | بيان البصمات والأحجام |
-| `data/raw/` | أحدث لقطة خام نصية (JSON غير مضغوط) + بصمات + سجل السحوبات |
+| `data/raw/` | خام UNCTAD المنشور (CC BY 3.0 IGO) + بصمات + سجل سحوبات؛ خام IMF اليومي محلي فقط ومستثنى من git |
 | `data/ports.db` | SQLite يومي (يُبنى محلياً، غير ملتزم) |
 | `index.html` / `site/index.html` | الموقع المنشور (متطابقان) |
 | `docs/AUDIT.md` | تدقيق الفجوة مقابل الرسمي |

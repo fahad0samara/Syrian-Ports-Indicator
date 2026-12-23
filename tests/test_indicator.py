@@ -81,19 +81,30 @@ def test_db():
     s = summary()
     c = sqlite3.connect(R / "data/ports.db")
     assert c.execute("pragma integrity_check").fetchone()[0] == "ok"
-    assert c.execute("select count(distinct portid) from daily").fetchone()[0] \
-        == len(build.PORTS)
-    assert c.execute("select count(*) from daily").fetchone()[0] == s["rows"]
+    tables = {r[0] for r in c.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    # Published grain: monthly derivatives always reconcile, whether
+    # the DB was built from local raw rows or from summary.json (CI).
+    assert "monthly_derived" in tables
     assert c.execute(
-        "select count(*) from daily where portcalls < 0 or import < 0 "
-        "or export < 0").fetchone()[0] == 0
-    # type breakdown sums to total portcalls, and to the summary total
-    total, types = c.execute(
-        "select sum(portcalls), sum(portcalls_container+portcalls_dry_bulk"
-        "+portcalls_general_cargo+portcalls_roro+portcalls_tanker) "
-        "from daily").fetchone()
-    assert abs(total - types) < 0.5
+        "select count(distinct portid) from monthly_derived").fetchone()[0] \
+        == len(build.PORTS)
+    total = c.execute(
+        "select sum(portcalls) from monthly_derived").fetchone()[0]
     assert abs(total - s["total_portcalls"]) < 0.5
+    types = c.execute(
+        "select sum(container+dry_bulk+general_cargo+roro+tanker) "
+        "from monthly_derived").fetchone()[0]
+    assert abs(total - types) < 0.5
+    meta = dict(c.execute("select key, value from meta"))
+    assert meta["attribution"] == build.PORTWATCH_ATTRIBUTION
+    assert meta["raw_redistributed"] == "false"
+    if "daily" in tables:
+        # Local working copy only (gitignored DB, never published).
+        assert c.execute("select count(*) from daily").fetchone()[0] == s["rows"]
+        assert c.execute(
+            "select count(*) from daily where portcalls < 0 or import < 0 "
+            "or export < 0").fetchone()[0] == 0
 
 
 def test_yearly_totals_are_structurally_consistent():
@@ -147,31 +158,47 @@ def test_manifest_and_check():
         assert p.stat().st_size == f["size"]
 
 
-def test_raw_snapshot_fingerprint_and_ledger():
+def test_imf_raw_not_redistributed():
+    # Licensing audit 2026-12-23: IMF terms do not clearly permit
+    # republishing the raw daily series, so only derivatives ship.
     man = json.loads((R / "data/manifest.json").read_text())
-    # snapshots are plain-text JSON now (pushable as text), never .gz
-    assert man["raw_file"].endswith(".json")
-    raw = R / man["raw_file"]
-    payload = raw_payload(raw)
-    assert hashlib.sha256(payload).hexdigest() == man["raw_sha256"]
-    # plain file: the file bytes are the fingerprinted payload itself
-    assert hashlib.sha256(raw.read_bytes()).hexdigest() == man["raw_sha256"]
-    doc = json.loads(payload)
-    assert len(doc["rows"]) == man["rows"]
+    s = summary()
+    assert man["raw_redistributed"] is False
+    assert s["raw_redistributed"] is False
+    assert man["attribution"] == build.PORTWATCH_ATTRIBUTION
+    assert s["attribution"] == build.PORTWATCH_ATTRIBUTION
+    assert "Kpler" in s["attribution"]
+    assert "UN Global Platform" in s["attribution"]
+    assert "portwatch.imf.org" in s["attribution"]
+    assert "copyright@imf.org" in s["license"]
+    # no IMF raw file is listed among published files
+    assert not any("portwatch_syria_" in f["path"] for f in man["files"])
+    assert "raw_file" not in man
+    # .gitignore keeps the local working copy out of every commit
+    gi = (R / ".gitignore").read_text()
+    assert "data/raw/portwatch_syria_*.json" in gi
+    # a local copy, when present, still fingerprints to the manifest
+    local_raw = R / "data/raw" / man["raw_snapshot_local_only"]
+    if local_raw.exists():
+        assert hashlib.sha256(
+            raw_payload(local_raw)).hexdigest() == man["raw_sha256"]
+    # ledger: fetch metadata only, last entry is the published data,
+    # and no payload is ever recorded twice
     ledger = [json.loads(x) for x in
               (R / "data/raw/ledger.jsonl").read_text().splitlines() if x]
     assert ledger and ledger[-1]["raw_sha256"] == man["raw_sha256"]
-    # idempotent ledger: no payload is ever recorded twice
     shas = [e["raw_sha256"] for e in ledger]
     assert len(shas) == len(set(shas))
-    # SHA256SUMS.txt covers both snapshots and verifies against the files
+    assert all("rows_data" not in e and "portcalls_container" not in e
+               for e in ledger)
+    # SHA256SUMS covers only the redistributed UNCTAD raw
     listed = {}
     for line in (R / "data/raw/SHA256SUMS.txt").read_text().splitlines():
         parts = line.split()
-        if len(parts) >= 2:
+        if len(parts) >= 2 and not line.startswith("#"):
             listed[parts[1].lstrip("*")] = parts[0]
-    assert pathlib.Path(man["raw_file"]).name in listed
-    unctad_raw = summary()["unctad"]["raw_file"]
+    assert not any(n.startswith("portwatch_syria_") for n in listed)
+    unctad_raw = s["unctad"]["raw_file"]
     assert pathlib.Path(unctad_raw).name in listed
     for name, sha in listed.items():
         assert hashlib.sha256(
@@ -192,7 +219,22 @@ def test_official_audit_gap_math():
 
 def test_honest_site():
     h = (R / "site/index.html").read_text()
-    assert "مرئية بـAIS" in h and "بانياس" in h and "IMF, PortWatch" in h
+    assert "مرئية بـAIS" in h and "بانياس" in h
+    # full recommended PortWatch attribution, with links
+    assert "Sources: Kpler; UN Global Platform" in h
+    assert "IMF PortWatch (portwatch.imf.org)" in h
+    assert "https://portwatch.imf.org" in h
+    assert "copyright@imf.org" in h
+    assert "الخام اليومي لا يُعاد نشره" in h
+    # free imagery only: EOX Sentinel-2 cloudless CC BY 4.0, remote
+    # tiles, nothing stored/embedded from Esri
+    assert "Sentinel-2 cloudless" in h and "EOX IT Services GmbH" in h
+    assert "tiles.maps.eox.at" in h and "CC BY 4.0" in h
+    assert "Esri" not in h and "arcgisonline" not in h
+    assert "data:image/jpeg" not in h
+    # tanker rhythm is observation rhythm, never supply security
+    assert "أمن إمداد" not in h and "انتظام الناقلات" not in h
+    assert "إيقاع رصد الناقلات" in h
     assert "تدقيق الفجوة" in h
     # the site shows the summary's own coverage, whatever it currently is
     for a in summary()["official_audit"]:
@@ -220,6 +262,10 @@ def test_unctad_second_witness():
     s = summary()
     u = s["unctad"]
     assert "CC BY 3.0 IGO" in u["attribution"]
+    assert "United Nations Trade and Development Data Hub" \
+        in u["attribution"]
+    assert "derived/transformed" in u["attribution"]
+    assert u["license_url"].endswith("/by/3.0/igo/")
     assert isinstance(u["stale"], bool)  # stale snapshot reuse is legitimate
     lsci = u["data"]["lsci_syria"]
     assert len(lsci) >= 80  # same floor fetch_unctad enforces
@@ -264,6 +310,26 @@ def test_derived_indicators():
         # a median gap exists exactly when there are 2+ tanker days
         assert (v["tanker_median_gap_days_12m"] is None) == \
             (v["tanker_call_days_12m"] < 2)
+        assert v["tanker_gap_count_12m"] == \
+            max(v["tanker_call_days_12m"] - 1, 0)
+        if v["tanker_gap_count_12m"]:
+            assert v["tanker_longest_closed_gap_days_12m"] >= \
+                v["tanker_median_gap_days_12m"]
+        else:
+            assert v["tanker_longest_closed_gap_days_12m"] is None
+        # open gap: days from last visible tanker to as_of, always
+        # published next to any median (right-censoring honesty)
+        if v["tanker_last_visible_date"]:
+            from datetime import date as _date
+            expect = (_date.fromisoformat(d["as_of"])
+                      - _date.fromisoformat(
+                          v["tanker_last_visible_date"])).days
+            assert v["tanker_days_since_last_visible"] == expect
+            assert v["tanker_open_gap_days"] == expect
+            assert expect >= 0
+        else:
+            assert v["tanker_days_since_last_visible"] is None
+            assert v["tanker_call_days_12m"] == 0
     assert d["coast_13w"]["calls"] == sum(
         v["calls_13w"] for v in d["ports"].values())
     assert d["coast_13w"]["prev_year"] == sum(
@@ -278,6 +344,14 @@ def test_site_unctad_and_derived_sections():
     h = (R / "site/index.html").read_text()
     assert "شاهد ثانٍ مستقل" in h and "CC BY 3.0 IGO" in h
     assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج IMF" in h
+    assert "أكبر حصة من المرئي" in h
+    assert "طن تقديري (استيراد+تصدير)/نداء" in h
+    for v in summary()["derived"]["ports"].values():
+        if v["tanker_last_visible_date"]:
+            assert v["tanker_last_visible_date"] in h
+            assert f"قبل {v['tanker_days_since_last_visible']} يوماً" in h
+        else:
+            assert "لا ناقلة مرئية في كامل السلسلة" in h
     u = summary()["unctad"]["data"]
     # the site shows the summary's own latest values, whatever they are
     assert f"{u['lsci_syria'][-1]['index']:.1f}" in h
@@ -407,6 +481,31 @@ def test_offline_rebuild_idempotent_and_never_touches_ledger():
         assert len(ledger.read_text().splitlines()) == 1
 
 
+def test_publish_keeps_imf_raw_local_only():
+    rows = make_rows(date(2024, 12, 30), 370)
+    stamp = "2026-01-04T00:00:00+00:00"
+    with tmp_root() as root:
+        assert build.publish(rows, stamp, unctad_live=False) == 0
+        # local working copy exists for offline rebuilds/guards...
+        assert (root / "data/raw/portwatch_syria_2026-01-04.json").exists()
+        # ...but nothing published lists or contains the raw rows
+        man = json.loads((root / "data/manifest.json").read_text())
+        assert man["raw_redistributed"] is False
+        assert not any("portwatch_syria_" in f["path"]
+                       for f in man["files"])
+        sums = (root / "data/raw/SHA256SUMS.txt").read_text()
+        assert "portwatch_syria_" not in sums
+        s = json.loads((root / "data/summary.json").read_text())
+        assert s["attribution"] == build.PORTWATCH_ATTRIBUTION
+        assert "monthly" in s and "rows" in s  # derivatives only
+        assert build.check() == []
+        # checkout case: raw deleted -> rebuild from derivatives works
+        (root / "data/raw/portwatch_syria_2026-01-04.json").unlink()
+        assert build.rebuild_from_summary() == 0
+        assert build.check() == []
+        assert not list((root / "data/raw").glob("portwatch_syria_*"))
+
+
 def test_append_ledger_deduplicates_by_sha():
     with tmp_root() as root:
         entry = {"fetched_at": "2026-01-04T00:00:00+00:00",
@@ -443,7 +542,11 @@ def test_plain_text_raw_and_legacy_gz_still_readable():
         assert build.publish(doc["rows"], doc["fetched_at"],
                              unctad_live=False, offline=True) == 0
         assert plain.exists() and not legacy.exists()
-        assert plain.read_bytes() == payload
+        # rows identical; the rewritten local snapshot carries the
+        # current full attribution (payload bytes may differ)
+        rewritten = json.loads(plain.read_bytes())
+        assert rewritten["rows"] == doc["rows"]
+        assert rewritten["attribution"] == build.PORTWATCH_ATTRIBUTION
         assert build.check() == []
         # legacy UNCTAD snapshot is readable too
         udoc = {"fetched_at": stamp, "source": "UNCTADstat",
@@ -490,6 +593,17 @@ def test_median_gap_even_count_and_yoy_same_period():
                 "import": 0, "export": 0})
     d = build.derived_indicators(rows)
     assert d["ports"]["port26"]["tanker_median_gap_days_12m"] == 3.5
+    lat = d["ports"]["port26"]
+    assert lat["tanker_gap_count_12m"] == 6
+    assert lat["tanker_longest_closed_gap_days_12m"] == 42
+    assert lat["tanker_last_visible_date"] == \
+        (base + timedelta(days=60)).isoformat()
+    assert lat["tanker_days_since_last_visible"] == 0
+    assert lat["tanker_open_gap_days"] == 0
+    # a port with no tanker ever: explicit nulls, not a fake zero gap
+    ban = d["ports"]["port2228"]
+    assert ban["tanker_last_visible_date"] is None
+    assert ban["tanker_days_since_last_visible"] is None
     # Same-period YoY on the real summary: recompute from monthly is not
     # possible at day granularity, so check internal consistency instead
     # of pinning snapshot numbers.
@@ -543,3 +657,29 @@ def test_coast_shares_one_decimal_and_coverage_range_consistent():
     readme = re.search(pat, (R / "README.md").read_text())
     audit = re.search(pat, (R / "docs/AUDIT.md").read_text())
     assert readme and audit and readme.groups() == audit.groups()
+
+
+def test_licensing_boundaries():
+    lic = (R / "LICENSE").read_text()
+    # full standard MIT text for the code only...
+    assert "MIT License" in lic
+    assert "THE SOFTWARE IS PROVIDED \"AS IS\"" in lic
+    assert "covers only the original code" in lic
+    # ...with explicit third-party exclusions, no CC BY over IMF data
+    assert "Kpler; UN Global Platform; IMF PortWatch" in lic
+    assert "No CC BY licence is claimed over IMF data" in lic
+    assert "United Nations Trade and Development Data Hub" in lic
+    assert "CC BY 3.0 IGO" in lic and "CC BY 4.0" in lic
+    assert "Sentinel-2 cloudless by EOX" in lic
+    readme = (R / "README.md").read_text()
+    assert "Kpler; UN Global Platform; IMF PortWatch" in readme
+    assert "United Nations Trade and Development Data Hub" in readme
+    assert "Sentinel-2 cloudless by EOX" in readme
+    assert "الخام اليومي لا يُعاد نشره" in readme
+    # no stored satellite tiles anywhere in the tree
+    assert not (R / "assets/tiles").exists()
+    for src in (R / "src").glob("*.py"):
+        text = src.read_text()
+        assert "arcgisonline" not in text
+        assert "assets/tiles" not in text
+        assert "data:image/jpeg" not in text

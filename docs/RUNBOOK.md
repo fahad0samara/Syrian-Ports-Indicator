@@ -26,23 +26,26 @@
 - **حارس الانكماش**: سحب بصفوف أقل أو `date_max` أبكر أو مجموع نداءات
   أقل من المنشور يُرفض (exit 2) ولا يُكتب شيء. التجاوز اليدوي الواعي:
   تشغيل يدوي مع `force=true` أو `python3 src/build.py --force`.
-- **الخام**: لقطة نصية غير مضغوطة
-  `data/raw/portwatch_syria_YYYY-MM-DD.json` واحدة في الشجرة (الأحدث؛
-  ومثلها خام UNCTAD النصي)، بصمتها SHA-256 في `data/manifest.json` و
-  `data/raw/SHA256SUMS.txt`، وسجل كل سحب في `data/raw/ledger.jsonl`
-  (لقطات `.json.gz` القديمة ما زالت قابلة للقراءة، وأي بناء يحوّلها لنصية)
-  (تاريخ، بصمة، صفوف، `date_max`) لا يُحذف أبداً. تاريخ git يحتفظ
-  باللقطات السابقة.
+- **الخام**: لقطة IMF اليومية `data/raw/portwatch_syria_YYYY-MM-DD.json`
+  **محلية فقط ومستثناة بـ`.gitignore`** — لا تُرتكب ولا تُدفع ولا
+  تُعاد نشرها أبداً (شروط IMF لا تحسم حق إعادة نشر الخام اليومي؛
+  المنشور مشتقات مجمّعة فقط). بصمتها SHA-256 في
+  `data/manifest.json` للمنشأ، وسجل كل سحب في
+  `data/raw/ledger.jsonl` (بيانات وصفية: تاريخ، بصمة، صفوف،
+  `date_max`) لا يُحذف أبداً. خام UNCTAD وحده منشور
+  (CC BY 3.0 IGO) وبصمته في `data/raw/SHA256SUMS.txt`.
+  لقطات `.json.gz` القديمة ما زالت قابلة للقراءة محلياً.
 - **البيان**: `data/manifest.json` يدرج كل ملف منشور ببصمته وحجمه.
   التحقق دون شبكة: `python3 src/build.py --check`.
-- **الاسترداد**: `python3 src/build.py --offline` يعيد بناء القاعدة
-  والملخص والموقع من أحدث لقطة خام بلا شبكة.
+- **الاسترداد**: `python3 src/build.py --offline` يعيد البناء بلا
+  شبكة — من أحدث خام محلي إن وُجد، وإلا (نسخة checkout/CI بلا خام،
+  وهو الوضع الطبيعي) من المشتقات المنشورة في `data/summary.json`.
 
 ## محلياً
 
 ```bash
 python3 src/build.py            # سحب حي + بناء
-python3 src/build.py --offline  # إعادة بناء من الخام
+python3 src/build.py --offline  # إعادة بناء بلا شبكة (خام محلي أو مشتقات منشورة)
 python3 src/build.py --check    # تحقق بصمات/قاعدة
 python3 -m pytest -q            # اختبارات (بلا شبكة)
 ```

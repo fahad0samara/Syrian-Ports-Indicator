@@ -53,7 +53,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/manifest.json data/summary.json data/raw index.html site/index.html
+          # Derivatives only: the IMF raw daily snapshot is a local
+          # working copy, gitignored, and must never be committed.
+          # List published files explicitly (never `git add data/raw`).
+          git add data/manifest.json data/summary.json \
+            data/raw/ledger.jsonl data/raw/SHA256SUMS.txt \
+            'data/raw/unctad_*.json' index.html site/index.html
           if git diff --cached --quiet; then
             echo "No changes; PortWatch has not advanced."
           else

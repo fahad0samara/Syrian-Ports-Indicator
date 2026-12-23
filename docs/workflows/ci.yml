@@ -22,7 +22,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Rebuild offline from raw snapshot
+      - name: Rebuild offline from published derivatives
+        # No IMF raw in a checkout by design (local-only, gitignored);
+        # --offline rebuilds from data/summary.json derivatives.
         run: python3 src/build.py --offline
       - name: Verify manifest/raw/DB
         run: python3 src/build.py --check

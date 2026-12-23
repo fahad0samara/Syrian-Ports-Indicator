@@ -2,3 +2,13 @@ data/ports.db
 data/ports.db.tmp
 __pycache__/
 .pytest_cache/
+# IMF PortWatch raw daily rows: local working copy only.
+# IMF terms do not clearly permit republishing the raw daily series,
+# so it must never be committed or redistributed -- only aggregated
+# derivatives (data/summary.json, manifest, ledger metadata) ship.
+data/raw/portwatch_syria_*.json
+data/raw/portwatch_syria_*.json.gz
+# Local-only design screenshots / tile caches must never ship
+# (satellite tiles are loaded remotely under their own licence).
+assets/
+design/

@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
-"""Syrian ports AIS-visible indicator from IMF PortWatch (aggregated only).
+"""Syrian ports AIS-visible indicator from IMF PortWatch (derivatives only).
 
-Conditions (audit 2026-12-23): aggregated derived indicator, IMF attribution,
-non-commercial, no scraping/raw vessel data, honest "AIS-visible" naming,
-Baniyas dark-activity warning, official-gap publication, separate licensing.
+Licensing conditions (audits 2026-12-23): only aggregated derivatives
+(monthly/yearly/derived indicators) are published, with the full
+PortWatch attribution "Sources: Kpler; UN Global Platform; IMF
+PortWatch (portwatch.imf.org)" and a transformation statement. The raw
+daily PortWatch rows are a local working copy only -- gitignored,
+never committed, pushed, or redistributed -- because IMF terms do not
+clearly permit systematic republication of the raw daily series.
+Reuse is under IMF terms; commercial redistribution needs permission
+(copyright@imf.org). Honest "AIS-visible" naming, Baniyas
+dark-activity warning, official-gap publication, separate licensing.
 
 Accumulation protection (aviation-project standard):
 - shrink guard: a fetch with fewer rows, an earlier date_max, or a lower
   total portcalls than the published summary is refused (exit 2) unless
   --force; the previous raw snapshot and site stay untouched.
-- raw snapshots are plain-text JSON (uncompressed, so they can be pushed
-  as text files), SHA-256 fingerprinted, and every fetch is appended to
-  data/raw/ledger.jsonl (permanent fetch history). Legacy gzip snapshots
-  (.json.gz) are still readable everywhere a snapshot is loaded, and the
-  next publish rewrites them as plain .json.
+- the raw PortWatch snapshot is plain-text JSON kept locally only
+  (gitignored, never published), SHA-256 fingerprinted, and every fetch
+  is appended to data/raw/ledger.jsonl (permanent fetch metadata:
+  stamp, fingerprint, row count -- no raw rows). Legacy gzip snapshots
+  (.json.gz) are still readable everywhere a snapshot is loaded.
+  Only the UNCTAD raw snapshot is published (CC BY 3.0 IGO permits it).
 - data/manifest.json lists every published data file with sha256+size;
   `--check` verifies manifest, raw fingerprint, and DB integrity offline.
-- `--offline` rebuilds DB/summary/site from the latest raw snapshot,
-  no network (used by tests and disaster recovery). An offline rebuild is
+- `--offline` rebuilds DB/summary/site from the latest local raw
+  snapshot when present, otherwise from the published derivatives in
+  data/summary.json (the CI/checkout case, where no raw exists), no
+  network either way. An offline rebuild is
   NOT a fetch: it never appends to the ledger, and repeating it leaves the
   tree byte-identical (ledger appends are also deduplicated by raw_sha256,
   so re-publishing the same payload cannot double-record a fetch).
@@ -80,9 +90,26 @@ STALE_MAX_AGE_DAYS = 14
 UNCTAD_BASE = "https://unctadstat-api.unctad.org/datamart-api"
 UNCTAD_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
              "Chrome/120 Safari/537.36")
-UNCTAD_ATTRIBUTION = ("Source: UN Trade and Development (UNCTAD), UNCTADstat "
-                      "Data Centre, US.LSCI / US.PLSCI, based on MDS "
-                      "Transmodal data. CC BY 3.0 IGO.")
+UNCTAD_ATTRIBUTION = ("Source: United Nations Trade and Development Data Hub "
+                      "(UNCTADstat US.LSCI / US.PLSCI, based on MDS "
+                      "Transmodal data). CC BY 3.0 IGO. Values shown are "
+                      "derived/transformed from the source series.")
+UNCTAD_LICENSE_URL = "https://creativecommons.org/licenses/by/3.0/igo/"
+# Full PortWatch attribution as recommended by IMF PortWatch FAQs:
+# raw AIS comes from the UN Global Platform (provider Kpler), the
+# estimates from the IMF PortWatch team. Every published derivative
+# carries this string plus the transformation/license note below.
+PORTWATCH_ATTRIBUTION = ("Sources: Kpler; UN Global Platform; "
+                         "IMF PortWatch (portwatch.imf.org)")
+PORTWATCH_SOURCE_URL = "https://portwatch.imf.org"
+IMF_TERMS_URL = "https://www.imf.org/en/about/copyright-and-terms"
+PORTWATCH_LICENSE_NOTE = (
+    "Derived aggregates transformed from IMF PortWatch daily data "
+    "(monthly/yearly aggregation and derived indicators); the raw "
+    "daily rows are not redistributed here. Reuse is subject to IMF "
+    "terms (" + IMF_TERMS_URL + "); commercial redistribution "
+    "requires prior permission via copyright@imf.org. No CC BY "
+    "licence is claimed over IMF data.")
 
 # Official aggregates published by the General Authority for Ports and
 # Customs via SANA (periodic totals, no API). Reference check only.
@@ -207,9 +234,9 @@ def validate_rows(rows, today=None):
     return problems
 
 
-def summarize(rows, stamp, sha, unctad=None):
+def monthly_aggregates(rows):
+    """Monthly derivative aggregates (the finest grain published)."""
     monthly_map = {}
-    yearly = defaultdict(lambda: defaultdict(float))
     for r in rows:
         d = norm_date(r["date"])
         key = (r["portid"], d[:7])
@@ -227,11 +254,22 @@ def summarize(rows, stamp, sha, unctad=None):
         m["roro"] += r.get("portcalls_roro") or 0
         m["import_est"] += r.get("import") or 0
         m["export_est"] += r.get("export") or 0
-        yearly[r["portid"]][d[:4]] += r.get("portcalls") or 0
-    monthly = [monthly_map[k] for k in
-               sorted(monthly_map, key=lambda k: (k[1], k[0]))]
+    return [monthly_map[k] for k in
+            sorted(monthly_map, key=lambda k: (k[1], k[0]))]
+
+
+def summarize(rows, stamp, sha, unctad=None):
+    yearly = defaultdict(lambda: defaultdict(float))
+    for r in rows:
+        yearly[r["portid"]][norm_date(r["date"])[:4]] += r.get("portcalls") or 0
+    monthly = monthly_aggregates(rows)
     dates = sorted({norm_date(r["date"]) for r in rows})
-    summary = {"fetched_at": stamp, "raw_sha256": sha, "rows": len(rows),
+    summary = {"attribution": PORTWATCH_ATTRIBUTION,
+               "license": PORTWATCH_LICENSE_NOTE,
+               "source_url": PORTWATCH_SOURCE_URL,
+               "terms_url": IMF_TERMS_URL,
+               "raw_redistributed": False,
+               "fetched_at": stamp, "raw_sha256": sha, "rows": len(rows),
                "date_min": dates[0], "date_max": dates[-1],
                "total_portcalls": sum(r.get("portcalls") or 0 for r in rows),
                "yearly_portcalls": {PORTS[k]: dict(sorted(v.items()))
@@ -341,6 +379,13 @@ def derived_indicators(rows):
                              for r in prows if (r.get("portcalls_tanker") or 0) > 0)
         recent_tanker = [d for d in tanker_days if d > end - timedelta(days=365)]
         gaps = [(b - a).days for a, b in zip(recent_tanker, recent_tanker[1:])]
+        # Right-censoring honesty (methodology audit 2026-12-23): a
+        # median of closed gaps alone hides a long open gap. Latakia
+        # showed "7 days, median gap 3.5" while its last visible
+        # tanker was 302 days before as_of. Always publish the last
+        # visible tanker date and the open gap alongside any median.
+        last_tanker = tanker_days[-1] if tanker_days else None
+        days_since_tanker = (end - last_tanker).days if last_tanker else None
         # True median: average of the two middle gaps for an even count
         # (e.g. [2,3,3,4,6,42] -> 3.5, not the upper median 4).
         if gaps:
@@ -358,7 +403,13 @@ def derived_indicators(rows):
             "calls_13w_yoy_pct": (round(100 * (cur13 / prev13 - 1), 1)
                                   if prev13 else None),
             "tanker_call_days_12m": len(recent_tanker),
-            "tanker_median_gap_days_12m": median_gap}
+            "tanker_median_gap_days_12m": median_gap,
+            "tanker_gap_count_12m": len(gaps),
+            "tanker_longest_closed_gap_days_12m": max(gaps) if gaps else None,
+            "tanker_last_visible_date": (last_tanker.isoformat()
+                                         if last_tanker else None),
+            "tanker_days_since_last_visible": days_since_tanker,
+            "tanker_open_gap_days": days_since_tanker}
     tot_cur = sum(v["calls_13w"] for v in out["ports"].values())
     tot_prev = sum(v["calls_13w_prev_year"] for v in out["ports"].values())
     out["coast_13w"] = {"calls": tot_cur, "prev_year": tot_prev,
@@ -504,8 +555,60 @@ def append_ledger(entry):
     return True
 
 
+def _db_meta(con, stamp, sha):
+    con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    con.executemany("INSERT INTO meta VALUES (?,?)",
+                    [("fetched_at", stamp), ("raw_sha256", sha),
+                     ("source", "IMF PortWatch"),
+                     ("attribution", PORTWATCH_ATTRIBUTION),
+                     ("license", PORTWATCH_LICENSE_NOTE),
+                     ("source_url", PORTWATCH_SOURCE_URL),
+                     ("terms_url", IMF_TERMS_URL),
+                     ("raw_redistributed", "false")])
+
+
+def _db_monthly_and_unctad(con, monthly, unctad):
+    """Published-grain tables: monthly derivatives + UNCTAD series.
+    These are the only PortWatch-derived tables a checkout without the
+    local raw snapshot can (and may) rebuild."""
+    con.execute("""CREATE TABLE monthly_derived (
+        portid TEXT, month TEXT, days INTEGER, portcalls REAL,
+        tanker REAL, container REAL, dry_bulk REAL, general_cargo REAL,
+        roro REAL, import_est REAL, export_est REAL,
+        PRIMARY KEY(portid, month))""")
+    con.executemany(
+        "INSERT INTO monthly_derived VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        [(m["portid"], m["month"], m["days"], m["portcalls"], m["tanker"],
+          m["container"], m["dry_bulk"], m["general_cargo"], m["roro"],
+          m["import_est"], m["export_est"]) for m in monthly])
+    if unctad:
+        con.execute("CREATE TABLE unctad_lsci_syria (quarter TEXT PRIMARY KEY,"
+                    " idx REAL, yoy_pct REAL, qoq_pct REAL, rank INTEGER)")
+        con.executemany("INSERT INTO unctad_lsci_syria VALUES (?,?,?,?,?)",
+                        [(q["quarter"], q["index"], q["yoy_pct"], q["qoq_pct"],
+                          q["rank"]) for q in unctad["data"]["lsci_syria"]])
+        con.execute("CREATE TABLE unctad_plsci (port_code TEXT, quarter TEXT,"
+                    " idx REAL, PRIMARY KEY(port_code,quarter))")
+        con.executemany("INSERT INTO unctad_plsci VALUES (?,?,?)",
+                        [(code, q["quarter"], q["index"])
+                         for code, series in unctad["data"]["plsci"].items()
+                         for q in series])
+
+
+def _finish_db(con, tmp):
+    con.commit()
+    ok = con.execute("PRAGMA integrity_check").fetchone()[0]
+    con.close()
+    if ok != "ok":
+        tmp.unlink()
+        raise RuntimeError(f"DB integrity check failed: {ok}")
+    tmp.replace(ROOT / "data/ports.db")
+
+
 def write_db(rows, stamp, sha, unctad=None):
-    db = ROOT / "data/ports.db"
+    """Local DB from fetched rows. The daily table mirrors the local
+    raw working copy; ports.db is gitignored and never published.
+    monthly_derived is the published grain."""
     tmp = ROOT / "data/ports.db.tmp"
     if tmp.exists():
         tmp.unlink()
@@ -526,31 +629,20 @@ def write_db(rows, stamp, sha, unctad=None):
         SUM(portcalls_general_cargo) general_cargo, SUM(portcalls_roro) roro,
         SUM(import) import_est, SUM(export) export_est
         FROM daily GROUP BY portid, month""")
-    con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-    con.executemany("INSERT INTO meta VALUES (?,?)",
-                    [("fetched_at", stamp), ("raw_sha256", sha),
-                     ("source", "IMF PortWatch"),
-                     ("attribution", "Source: IMF, PortWatch"),
-                     ("license", "IMF terms, non-commercial")])
-    if unctad:
-        con.execute("CREATE TABLE unctad_lsci_syria (quarter TEXT PRIMARY KEY,"
-                    " idx REAL, yoy_pct REAL, qoq_pct REAL, rank INTEGER)")
-        con.executemany("INSERT INTO unctad_lsci_syria VALUES (?,?,?,?,?)",
-                        [(q["quarter"], q["index"], q["yoy_pct"], q["qoq_pct"],
-                          q["rank"]) for q in unctad["data"]["lsci_syria"]])
-        con.execute("CREATE TABLE unctad_plsci (port_code TEXT, quarter TEXT,"
-                    " idx REAL, PRIMARY KEY(port_code,quarter))")
-        con.executemany("INSERT INTO unctad_plsci VALUES (?,?,?)",
-                        [(code, q["quarter"], q["index"])
-                         for code, series in unctad["data"]["plsci"].items()
-                         for q in series])
-    con.commit()
-    ok = con.execute("PRAGMA integrity_check").fetchone()[0]
-    con.close()
-    if ok != "ok":
+    _db_meta(con, stamp, sha)
+    _db_monthly_and_unctad(con, monthly_aggregates(rows), unctad)
+    _finish_db(con, tmp)
+
+
+def write_db_from_summary(summary):
+    """DB from published derivatives only (no raw rows available)."""
+    tmp = ROOT / "data/ports.db.tmp"
+    if tmp.exists():
         tmp.unlink()
-        raise RuntimeError(f"DB integrity check failed: {ok}")
-    tmp.replace(db)
+    con = sqlite3.connect(tmp)
+    _db_meta(con, summary["fetched_at"], summary["raw_sha256"])
+    _db_monthly_and_unctad(con, summary["monthly"], summary.get("unctad"))
+    _finish_db(con, tmp)
 
 
 def sha256_file(p):
@@ -558,9 +650,11 @@ def sha256_file(p):
 
 
 def write_manifest(summary, raw_name, unctad_raw_name=None):
+    """Manifest of PUBLISHED files. The IMF raw daily snapshot is
+    deliberately absent: it is a local working copy (gitignored) and
+    is not redistributed. Its fingerprint stays as provenance."""
     files = []
-    rels = [f"data/raw/{raw_name}", "data/raw/ledger.jsonl",
-            "data/raw/SHA256SUMS.txt",
+    rels = ["data/raw/ledger.jsonl", "data/raw/SHA256SUMS.txt",
             "data/summary.json", "index.html", "site/index.html"]
     if unctad_raw_name:
         rels.append(f"data/raw/{unctad_raw_name}")
@@ -569,13 +663,17 @@ def write_manifest(summary, raw_name, unctad_raw_name=None):
         if p.exists():
             files.append({"path": rel, "sha256": sha256_file(p),
                           "size": p.stat().st_size})
-    manifest = {"schema_version": 1, "generated_at": summary["fetched_at"],
+    manifest = {"schema_version": 2, "generated_at": summary["fetched_at"],
                 "source": "IMF PortWatch",
-                "attribution": "Source: IMF, PortWatch",
+                "attribution": PORTWATCH_ATTRIBUTION,
+                "license": PORTWATCH_LICENSE_NOTE,
+                "source_url": PORTWATCH_SOURCE_URL,
+                "terms_url": IMF_TERMS_URL,
+                "raw_redistributed": False,
                 "rows": summary["rows"], "date_min": summary["date_min"],
                 "date_max": summary["date_max"],
                 "total_portcalls": summary["total_portcalls"],
-                "raw_file": f"data/raw/{raw_name}",
+                "raw_snapshot_local_only": raw_name,
                 "raw_sha256": summary["raw_sha256"], "files": files}
     (ROOT / "data/manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=1))
@@ -583,21 +681,41 @@ def write_manifest(summary, raw_name, unctad_raw_name=None):
 
 
 def check():
-    """Offline verification: manifest hashes, raw fingerprint, DB, summary."""
+    """Offline verification: manifest hashes, attribution, DB, summary.
+
+    The IMF raw daily snapshot is NOT part of the published tree, so
+    its absence is correct (checkout/CI); when a local working copy
+    exists its fingerprint must still match the manifest provenance.
+    """
     problems = []
     manifest = json.loads((ROOT / "data/manifest.json").read_text())
     for f in manifest["files"]:
+        if "portwatch_syria_" in f["path"]:
+            problems.append(f"IMF raw snapshot listed as published: "
+                            f"{f['path']} (raw rows must not be "
+                            f"redistributed)")
         p = ROOT / f["path"]
         if not p.exists():
             problems.append(f"missing {f['path']}")
         elif sha256_file(p) != f["sha256"]:
             problems.append(f"hash mismatch {f['path']}")
-    raw = ROOT / manifest["raw_file"]
-    if raw.exists():
-        if hashlib.sha256(read_raw_payload(raw)).hexdigest() != \
-                manifest["raw_sha256"]:
-            problems.append("raw payload fingerprint mismatch")
+    if manifest.get("attribution") != PORTWATCH_ATTRIBUTION:
+        problems.append("manifest attribution is not the full "
+                        "Kpler/UN Global Platform/IMF PortWatch string")
+    if manifest.get("raw_redistributed") is not False:
+        problems.append("manifest raw_redistributed is not false")
+    raw_name = manifest.get("raw_snapshot_local_only")
+    if raw_name:
+        raw = ROOT / "data/raw" / raw_name
+        if raw.exists() and hashlib.sha256(
+                read_raw_payload(raw)).hexdigest() != manifest["raw_sha256"]:
+            problems.append("local raw payload fingerprint mismatch")
     summary = json.loads((ROOT / "data/summary.json").read_text())
+    if summary.get("attribution") != PORTWATCH_ATTRIBUTION:
+        problems.append("summary attribution is not the full "
+                        "Kpler/UN Global Platform/IMF PortWatch string")
+    if summary.get("raw_redistributed") is not False:
+        problems.append("summary raw_redistributed is not false")
     if summary["rows"] != manifest["rows"] or \
             summary["date_max"] != manifest["date_max"]:
         problems.append("summary/manifest counts disagree")
@@ -609,9 +727,8 @@ def check():
         elif hashlib.sha256(read_raw_payload(uraw)).hexdigest() != \
                 unctad["raw_sha256"]:
             problems.append("UNCTAD raw fingerprint mismatch")
-    # SHA256SUMS.txt: standard "<sha256>  <name>" lines over the raw
-    # files themselves (plain .json, so file hash == payload hash);
-    # it must cover both snapshots and every line must verify.
+    # SHA256SUMS.txt covers only redistributed raw snapshots: UNCTAD
+    # (CC BY 3.0 IGO). Listing the IMF raw there would imply it ships.
     sums_path = ROOT / "data/raw/SHA256SUMS.txt"
     if not sums_path.exists():
         problems.append("missing data/raw/SHA256SUMS.txt")
@@ -619,13 +736,15 @@ def check():
         listed = {}
         for line in sums_path.read_text().splitlines():
             parts = line.split()
-            if len(parts) >= 2:
+            if len(parts) >= 2 and not line.startswith("#"):
                 listed[parts[1].lstrip("*")] = parts[0]
-        expected = {Path(manifest["raw_file"]).name}
-        if unctad.get("raw_file"):
-            expected.add(Path(unctad["raw_file"]).name)
-        for name in sorted(expected - set(listed)):
-            problems.append(f"SHA256SUMS.txt does not list {name}")
+        for name in listed:
+            if name.startswith("portwatch_syria_"):
+                problems.append(f"SHA256SUMS.txt lists IMF raw {name} "
+                                f"(not redistributed)")
+        if unctad.get("raw_file") and \
+                Path(unctad["raw_file"]).name not in listed:
+            problems.append("SHA256SUMS.txt does not list UNCTAD raw")
         for name, sha in listed.items():
             p = ROOT / "data/raw" / name
             if not p.exists():
@@ -648,9 +767,19 @@ def check():
         con = sqlite3.connect(db)
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             problems.append("DB integrity_check failed")
-        n = con.execute("SELECT COUNT(*) FROM daily").fetchone()[0]
-        if n != manifest["rows"]:
-            problems.append(f"DB rows {n} != manifest {manifest['rows']}")
+        tables = {r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if "daily" in tables:
+            n = con.execute("SELECT COUNT(*) FROM daily").fetchone()[0]
+            if n != manifest["rows"]:
+                problems.append(f"DB daily rows {n} != manifest "
+                                f"{manifest['rows']}")
+        if "monthly_derived" in tables:
+            total = con.execute(
+                "SELECT SUM(portcalls) FROM monthly_derived").fetchone()[0]
+            if total is None or abs(total - manifest["total_portcalls"]) > 0.5:
+                problems.append("DB monthly_derived total disagrees "
+                                "with manifest")
         con.close()
     return problems
 
@@ -670,10 +799,28 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
     problems = validate_rows(rows, today=stamp_date)
     if problems:
         raise SystemExit("validation failed:\n- " + "\n- ".join(problems[:20]))
-    payload = json.dumps({"fetched_at": stamp, "source": "IMF PortWatch",
-                          "attribution": "Source: IMF, PortWatch",
-                          "rows": rows},
-                         ensure_ascii=False, sort_keys=True).encode()
+    payload = json.dumps(
+        {"fetched_at": stamp, "source": "IMF PortWatch",
+         "attribution": PORTWATCH_ATTRIBUTION,
+         "license": PORTWATCH_LICENSE_NOTE,
+         "redistribution": "local working copy only; raw daily rows "
+                           "must not be committed or redistributed",
+         "rows": rows},
+        ensure_ascii=False, sort_keys=True).encode()
+    # Reuse an identical local snapshot byte-for-byte (same stamp and
+    # same rows): an offline rebuild then keeps the published
+    # fingerprint/ledger stable even if only the attribution wording
+    # in this code changed since that snapshot was fetched. The next
+    # live fetch writes the current wording.
+    existing = ROOT / "data/raw" / f"portwatch_syria_{stamp[:10]}.json"
+    if existing.exists():
+        try:
+            prev_doc = json.loads(read_raw_payload(existing))
+            if prev_doc.get("fetched_at") == stamp and \
+                    rows_fingerprint(prev_doc["rows"]) == rows_fingerprint(rows):
+                payload = read_raw_payload(existing)
+        except Exception:
+            pass  # unreadable local copy: rewrite it below
     sha = hashlib.sha256(payload).hexdigest()
     unctad_doc, unctad_stale = None, False
     if unctad_live:
@@ -690,9 +837,13 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         unctad_doc, _ = load_unctad_snapshot()
     unctad = None
     if unctad_doc:
+        # Always stamp the current exact attribution (Data Hub name,
+        # derived-values note), even when reusing an older snapshot.
+        unctad_doc = {**unctad_doc, "attribution": UNCTAD_ATTRIBUTION}
         upayload = json.dumps(unctad_doc, ensure_ascii=False,
                               sort_keys=True).encode()
         unctad = {**unctad_doc, "raw_sha256": hashlib.sha256(upayload).hexdigest(),
+                  "license_url": UNCTAD_LICENSE_URL,
                   "stale": unctad_stale}
     summary = summarize(rows, stamp, sha, unctad=unctad)
     old = None
@@ -747,9 +898,10 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
                   file=sys.stderr)
     raw_dir = ROOT / "data/raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
-    # Plain-text JSON snapshots (uncompressed): pushable as text files,
-    # and the file bytes are the fingerprinted payload itself. Retention
-    # below also removes any legacy .json.gz twin of either snapshot.
+    # Plain-text JSON snapshot (uncompressed), LOCAL ONLY: the file
+    # bytes are the fingerprinted payload itself, and .gitignore keeps
+    # it out of every commit. Retention below also removes any legacy
+    # .json.gz twin of either snapshot.
     raw_name = f"portwatch_syria_{stamp[:10]}.json"
     (raw_dir / raw_name).write_bytes(payload)
     # Retention: latest raw only in tree; git history + ledger keep the past.
@@ -757,7 +909,9 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         if p.name != raw_name:
             p.unlink()
     unctad_raw_name = None
-    sums = [f"{sha}  {raw_name}"]
+    # SHA256SUMS lists only redistributed raw snapshots (UNCTAD,
+    # CC BY 3.0 IGO) -- never the local-only IMF raw.
+    sums = []
     if unctad:
         unctad_raw_name = f"unctad_lsci_plsci_{unctad['fetched_at'][:10]}.json"
         upayload = json.dumps(
@@ -770,9 +924,9 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         sums.append(f"{hashlib.sha256(upayload).hexdigest()}  "
                     f"{unctad_raw_name}")
         summary["unctad"]["raw_file"] = f"data/raw/{unctad_raw_name}"
-        (ROOT / "data/summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=1))
-    (raw_dir / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n")
+    (raw_dir / "SHA256SUMS.txt").write_text(
+        ("\n".join(sums) + "\n") if sums else
+        "# no redistributed raw snapshots (IMF raw is local-only)\n")
     write_db(rows, stamp, sha, unctad=unctad)
     (ROOT / "data/summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1))
@@ -785,6 +939,7 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         # Offline rebuilds are not fetches and never touch the ledger.
         append_ledger({"fetched_at": stamp, "kind": "live-fetch",
                        "force": bool(force), "raw_file": raw_name,
+                       "raw_redistributed": False,
                        "raw_sha256": sha, "rows": summary["rows"],
                        "date_max": summary["date_max"],
                        "date_max_age_days": age,
@@ -794,6 +949,61 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
                       ("rows", "date_min", "date_max", "total_portcalls")},
                      ensure_ascii=False))
     print(json.dumps(summary["official_audit"], ensure_ascii=False))
+    return 0
+
+
+def rebuild_from_summary():
+    """Offline rebuild when no local raw snapshot exists (fresh
+    checkout / CI): re-render site, DB and manifest from the
+    published derivatives in data/summary.json. Nothing is fetched
+    and no raw rows are needed or produced."""
+    summary_path = ROOT / "data/summary.json"
+    if not summary_path.exists():
+        print("no raw snapshot and no data/summary.json", file=sys.stderr)
+        return 1
+    summary = json.loads(summary_path.read_text())
+    # Migrate attribution fields in place (key order of an already
+    # migrated summary is preserved, keeping rebuilds byte-identical).
+    for key, value in (("attribution", PORTWATCH_ATTRIBUTION),
+                       ("license", PORTWATCH_LICENSE_NOTE),
+                       ("source_url", PORTWATCH_SOURCE_URL),
+                       ("terms_url", IMF_TERMS_URL),
+                       ("raw_redistributed", False)):
+        if summary.get(key) != value:
+            summary[key] = value
+    unctad_raw_name = None
+    unctad = summary.get("unctad")
+    if unctad:
+        unctad["attribution"] = UNCTAD_ATTRIBUTION
+        unctad["license_url"] = UNCTAD_LICENSE_URL
+        if unctad.get("raw_file"):
+            unctad_raw_name = Path(unctad["raw_file"]).name
+            uraw = ROOT / unctad["raw_file"]
+            if uraw.exists():
+                doc = json.loads(read_raw_payload(uraw))
+                doc["attribution"] = UNCTAD_ATTRIBUTION
+                upayload = json.dumps(doc, ensure_ascii=False,
+                                      sort_keys=True).encode()
+                uraw.write_bytes(upayload)
+                unctad["raw_sha256"] = hashlib.sha256(upayload).hexdigest()
+                (ROOT / "data/raw/SHA256SUMS.txt").write_text(
+                    f"{unctad['raw_sha256']}  {unctad_raw_name}\n")
+    (ROOT / "data/summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=1))
+    write_db_from_summary(summary)
+    html = render_site(summary)
+    (ROOT / "site/index.html").write_text(html)
+    (ROOT / "index.html").write_text(html)
+    raw_name = f"portwatch_syria_{summary['fetched_at'][:10]}.json"
+    ledger_path = ROOT / "data/raw/ledger.jsonl"
+    if ledger_path.exists():
+        entries = [json.loads(x) for x in
+                   ledger_path.read_text().splitlines() if x.strip()]
+        if entries and entries[-1].get("raw_file"):
+            raw_name = entries[-1]["raw_file"]
+    write_manifest(summary, raw_name, unctad_raw_name)
+    print("rebuilt from published derivatives "
+          f"(date_max {summary['date_max']}); no raw rows used")
     return 0
 
 
@@ -818,13 +1028,15 @@ def main(argv=None):
         if problems:
             print("CHECK FAILED:\n- " + "\n- ".join(problems), file=sys.stderr)
             return 1
-        print("check ok: manifest, raw fingerprint, summary, DB agree")
+        print("check ok: manifest, attribution, summary, DB agree "
+              "(IMF raw not redistributed)")
         return 0
     if args.offline:
         raw = latest_raw()
         if not raw:
-            print("no raw snapshot found", file=sys.stderr)
-            return 1
+            # Fresh checkout/CI: raw is local-only and absent by
+            # design; rebuild from the published derivatives.
+            return rebuild_from_summary()
         doc = json.loads(read_raw_payload(raw))
         return publish(doc["rows"], doc["fetched_at"], force=args.force,
                        unctad_live=False, offline=True)

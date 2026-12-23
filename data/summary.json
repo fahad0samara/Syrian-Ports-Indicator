@@ -1,4 +1,9 @@
 {
+ "attribution": "Sources: Kpler; UN Global Platform; IMF PortWatch (portwatch.imf.org)",
+ "license": "Derived aggregates transformed from IMF PortWatch daily data (monthly/yearly aggregation and derived indicators); the raw daily rows are not redistributed here. Reuse is subject to IMF terms (https://www.imf.org/en/about/copyright-and-terms); commercial redistribution requires prior permission via copyright@imf.org. No CC BY licence is claimed over IMF data.",
+ "source_url": "https://portwatch.imf.org",
+ "terms_url": "https://www.imf.org/en/about/copyright-and-terms",
+ "raw_redistributed": false,
  "fetched_at": "2026-12-23T13:17:29.324460+00:00",
  "raw_sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
  "rows": 8727,
@@ -3841,7 +3846,12 @@
     "calls_13w_prev_year": 100,
     "calls_13w_yoy_pct": 36.0,
     "tanker_call_days_12m": 7,
-    "tanker_median_gap_days_12m": 3.5
+    "tanker_median_gap_days_12m": 3.5,
+    "tanker_gap_count_12m": 6,
+    "tanker_longest_closed_gap_days_12m": 42,
+    "tanker_last_visible_date": "2026-02-19",
+    "tanker_days_since_last_visible": 302,
+    "tanker_open_gap_days": 302
    },
    "port2227": {
     "name": "طرطوس",
@@ -3860,7 +3870,12 @@
     "calls_13w_prev_year": 140,
     "calls_13w_yoy_pct": 37.1,
     "tanker_call_days_12m": 26,
-    "tanker_median_gap_days_12m": 9
+    "tanker_median_gap_days_12m": 9,
+    "tanker_gap_count_12m": 25,
+    "tanker_longest_closed_gap_days_12m": 39,
+    "tanker_last_visible_date": "2026-11-25",
+    "tanker_days_since_last_visible": 23,
+    "tanker_open_gap_days": 23
    },
    "port2228": {
     "name": "بانياس",
@@ -3879,7 +3894,12 @@
     "calls_13w_prev_year": 7,
     "calls_13w_yoy_pct": 42.9,
     "tanker_call_days_12m": 0,
-    "tanker_median_gap_days_12m": null
+    "tanker_median_gap_days_12m": null,
+    "tanker_gap_count_12m": 0,
+    "tanker_longest_closed_gap_days_12m": null,
+    "tanker_last_visible_date": null,
+    "tanker_days_since_last_visible": null,
+    "tanker_open_gap_days": null
    }
   },
   "coast_13w": {
@@ -3921,7 +3941,7 @@
   }
  },
  "unctad": {
-  "attribution": "Source: UN Trade and Development (UNCTAD), UNCTADstat Data Centre, US.LSCI / US.PLSCI, based on MDS Transmodal data. CC BY 3.0 IGO.",
+  "attribution": "Source: United Nations Trade and Development Data Hub (UNCTADstat US.LSCI / US.PLSCI, based on MDS Transmodal data). CC BY 3.0 IGO. Values shown are derived/transformed from the source series.",
   "data": {
    "lsci_syria": [
     {
@@ -5171,7 +5191,8 @@
   },
   "fetched_at": "2026-12-23T13:17:29.324460+00:00",
   "source": "UNCTADstat",
-  "raw_sha256": "0a7ce0bc0fd587cc0e79253cc2cf6d0ae00e05f82d295c655e91d28d0dd58fab",
+  "raw_sha256": "81285451aed05bb1f9adaf03c6a14c0649fd7c3a5bf8ec7b9288bf33ee3f1bde",
+  "license_url": "https://creativecommons.org/licenses/by/3.0/igo/",
   "stale": false,
   "raw_file": "data/raw/unctad_lsci_plsci_2026-12-23.json"
  }

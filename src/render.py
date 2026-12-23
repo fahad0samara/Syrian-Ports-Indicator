@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """PAMS-style ports console: dark teal, central coast map flanked by port
 panels, KPI strip, monthly chart, tables. Arabic RTL, honest AIS naming."""
-import base64
 import html
 import math
-from pathlib import Path
 from collections import defaultdict
 
 # pid, Arabic, Latin, colour, lat, lon (real port coordinates)
@@ -53,9 +51,12 @@ def _merc(lat, lon, z):
 
 
 def _map(yearly, latest):
-    # Real satellite basemap: Esri World Imagery tiles, no API key
-    # (CARTO dark_all now returns "API KEY REQUIRED" tiles - verified).
-    # Tiles are embedded from assets/tiles when present for reliability.
+    # Satellite basemap: EOX Sentinel-2 cloudless 2016 mosaic
+    # (s2cloudless_3857), licensed CC BY 4.0, served as remote WMTS
+    # tiles. Tiles are never downloaded, stored, or embedded by this
+    # project -- the browser loads them from EOX with the attribution
+    # shown on the map. (Esri World Imagery was removed 2026-12-23:
+    # its terms prohibit storing/redistributing its tiles.)
     z = 9
     lon0, lon1, lat_top, lat_bot = 35.18, 36.64, 35.88, 34.52
     x0, y0 = _merc(lat_top, lon0, z)
@@ -68,21 +69,21 @@ def _map(yearly, latest):
             top = (ty * 256 - y0) / H * 100
             w = 256 / W * 100
             h = 256 / H * 100
-            local = Path(__file__).resolve().parents[1] / "assets/tiles" / f"{z}_{tx}_{ty}.jpg"
-            if local.exists():
-                src = "data:image/jpeg;base64," + base64.b64encode(local.read_bytes()).decode()
-            else:
-                src = ("https://server.arcgisonline.com/ArcGIS/rest/services/"
-                       f"World_Imagery/MapServer/tile/{z}/{ty}/{tx}")
+            src = ("https://tiles.maps.eox.at/wmts/1.0.0/"
+                   f"s2cloudless_3857/default/g/{z}/{ty}/{tx}.jpg")
             tiles.append(
                 f'<img class="tile" alt="" loading="eager" src="{src}" '
                 f'style="left:{left:.3f}%;top:{top:.3f}%;width:{w:.3f}%;height:{h:.3f}%">')
     markers = []
+    vmax = max((yearly[ar].get(latest, 0) for _, ar, *_ in PORT_META),
+               default=0) or 1
     for pid, ar, latin, colour, lat, lon in PORT_META:
         v = yearly[ar].get(latest, 0)
         mx, my = _merc(lat, lon, z)
         px, py = (mx - x0) / W * 100, (my - y0) / H * 100
-        d = 34 + 58 * math.sqrt(v / 727.0)
+        # Ring AREA roughly proportional to calls (diameter ~ sqrt),
+        # with a visibility floor; the label number is the reference.
+        d = max(20.0, 84.0 * math.sqrt(v / vmax))
         dash = " dashed" if pid == "port2228" else ""
         markers.append(f"""<div class="map-port" data-port="{pid}" style="left:{px:.2f}%;top:{py:.2f}%">
   <span class="ring{dash}" style="width:{d:.0f}px;height:{d:.0f}px;border-color:{colour};background:{colour}22"></span>
@@ -90,12 +91,12 @@ def _map(yearly, latest):
 <div class="map-label" data-port="{pid}" style="left:{px:.2f}%;top:{py:.2f}%">
   <b>{ar}</b><span style="color:{colour}">{_fmt(v)}</span><small>نداء {latest}</small></div>""")
     return f"""<div class="realmap" role="img"
-      aria-label="خريطة حقيقية للساحل السوري ومواقع موانئ اللاذقية وبانياس وطرطوس">
+      aria-label="خريطة قمرية Sentinel-2 للساحل السوري ومواقع موانئ اللاذقية وبانياس وطرطوس">
   {''.join(tiles)}
-  <div class="map-fallback" hidden>تعذّر تحميل بلاطات الخريطة — النقاط في مواقعها الحقيقية على خلفية داكنة.</div>
+  <div class="map-fallback" hidden>تعذّر تحميل بلاطات الخريطة القمرية — النقاط في مواقعها الحقيقية على خلفية داكنة.</div>
   {''.join(markers)}
-  <div class="map-attr">Imagery © Esri, Maxar, Earthstar Geographics</div>
-  
+  <div class="map-attr"><a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+
 </div>"""
 
 
@@ -208,7 +209,7 @@ def _unctad_section(s):
       <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38bdf8"></span> اللاذقية PLSCI</span>
       <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b35e"></span> طرطوس PLSCI</span>
     </div>{_lsci_chart(lsci,plsci)}
-    <p class="tbl-note">{_esc(u['attribution'])} سُحب <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(u['raw_sha256'][:16])}…</span></p></div>
+    <p class="tbl-note">{_esc(u['attribution'])} <a href="https://unctadstat.unctad.org/EN/About.html" target="_blank" rel="noopener">United Nations Trade and Development Data Hub</a> · <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">نص ترخيص CC BY 3.0 IGO</a> · سُحب <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(u['raw_sha256'][:16])}…</span></p></div>
   </section>"""
 
 
@@ -227,30 +228,56 @@ def _derived_section(s):
         warn = (f'<br><small class="warn-text">⚠ قاعدة صغيرة — فرق '
                 f'{diff} نداءات فقط؛ النسبة وحصة النوع والطن/نداء '
                 f'حساسة لنداء واحد وتُقرأ بحذر</small>') if small else ""
+        if pid == "port2228":
+            # Type shares here describe the visible residue only:
+            # official tankers are systematically invisible in AIS.
+            warn += ('<br><small class="warn-text">⚠ الناقلات الرسمية '
+                     'غير مرئية أصلاً في AIS؛ حصة النوع والطن/نداء '
+                     'يصفان البقايا المرئية لا الميناء</small>')
         yoy = (f'≈{v["calls_13w_yoy_pct"]:+.0f}%' if small
                else f'{v["calls_13w_yoy_pct"]:+.1f}%')
-        median = v["tanker_median_gap_days_12m"]
+        median = v.get("tanker_median_gap_days_12m")
+        longest = v.get("tanker_longest_closed_gap_days_12m")
+        last_tanker = v.get("tanker_last_visible_date")
+        since = v.get("tanker_days_since_last_visible")
+        # Observation rhythm, NOT supply security: the median of closed
+        # gaps alone hid Latakia's 302-day open gap (methodology audit
+        # 2026-12-23), so last-visible date + open gap lead the cell.
+        tanker_cell = f'{v["tanker_call_days_12m"]} يوم رصد/12 شهراً'
+        if last_tanker:
+            tanker_cell += (f'<br>آخر ناقلة مرئية <span dir="ltr">'
+                            f'{_esc(last_tanker)}</span> — قبل {since} يوماً '
+                            f'من <span dir="ltr">{_esc(d["as_of"])}</span> '
+                            f'(فجوة مفتوحة {since} يوماً)')
+        else:
+            tanker_cell += '<br>لا ناقلة مرئية في كامل السلسلة'
+        if median:
+            tanker_cell += (f'<br><small>وسيط فجوة مغلقة '
+                            f'{"%g" % median} يوم'
+                            + (f' · أطول فجوة مغلقة {longest} يوماً'
+                               if longest else '') + '</small>')
         rows+=(f'<tr><td><span class="pr-dot" style="display:inline-block;background:{colour}"></span> {ar}{warn}</td>'
                f'<td class="num">{_fmt(v["calls"])}</td>'
                f'<td>{TYPE_AR[top]} {sh[top]:.0f}%</td>'
                f'<td class="num">{_fmt(v["est_tonnes_per_call"]) if v["est_tonnes_per_call"] else "—"}</td>'
                f'<td class="num">{_fmt(v["calls_13w"])} مقابل {_fmt(v["calls_13w_prev_year"])}'
                f' (<span dir="ltr">{yoy}</span>){" قاعدة صغيرة" if small else ""}</td>'
-               f'<td class="num">{v["tanker_call_days_12m"]} يوم'
-               f'{" · وسيط فجوة "+("%g" % median)+" يوم" if median else ""}</td></tr>')
+               f'<td class="num">{tanker_cell}</td></tr>')
     c=d["coast_13w"]
     return f"""<section aria-labelledby="derived-h">
     <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
-    <p class="sub2">حصة الأنواع والطن لكل نداء لسنة {d['ports']['port26']['year']} حتى الآن،
-    ومقارنة آخر 13 أسبوعاً بنفس الفترة قبل سنة، وانتظام أيام نداء الناقلات آخر 12 شهراً.
-    الأطنان <b>تقديرية بنموذج IMF من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة.</p>
+    <p class="sub2">حصة الأنواع من المرئي والطن لكل نداء لسنة {d['ports']['port26']['year']} حتى <span dir="ltr">{_esc(d['as_of'])}</span> (سنة جزئية)،
+    ومقارنة آخر 13 أسبوعاً بنفس الفترة قبل سنة، وإيقاع رصد أيام نداء الناقلات آخر 12 شهراً.
+    الأطنان <b>تقديرية بنموذج IMF من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة،
+    وتختلف بتركيب أنواع السفن بين الموانئ.</p>
     <div class="panel tbl-scroll"><table><caption>مؤشرات مشتقة لكل ميناء — حتى <span dir="ltr">{_esc(d['as_of'])}</span></caption>
-      <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة نوع</th>
-      <th class="num">طن تقديري/نداء</th><th class="num">13 أسبوعاً مقابل قبل سنة</th>
-      <th class="num">انتظام الناقلات</th></tr></thead><tbody>{rows}</tbody></table>
+      <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة من المرئي</th>
+      <th class="num">طن تقديري (استيراد+تصدير)/نداء</th><th class="num">13 أسبوعاً مقابل قبل سنة</th>
+      <th class="num">إيقاع رصد الناقلات (مرئي بـAIS)</th></tr></thead><tbody>{rows}</tbody></table>
     <p class="tbl-note">الساحل كله آخر 13 أسبوعاً: {_fmt(c['calls'])} نداء مقابل {_fmt(c['prev_year'])}
-    قبل سنة (<span dir="ltr">{c['yoy_pct']:+.1f}%</span>). انتظام الناقلات مؤشر أمن إمداد مرئي بـAIS فقط؛
-    بانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
+    قبل سنة (<span dir="ltr">{c['yoy_pct']:+.1f}%</span>) — نمو المرئي قد يعكس تغيّر تغطية AIS لا الحركة وحدها.
+    إيقاع رصد الناقلات ليس مقياساً للإمداد: وسيط الفجوات المغلقة وحده يخفي الفجوة المفتوحة
+    منذ آخر ناقلة مرئية، لذلك تُعرض معاً دائماً؛ وبانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
   </section>"""
 
 
@@ -355,6 +382,7 @@ td.num,th.num{text-align:left;direction:ltr}
 padding:16px 20px;color:#e3d3ac;font-size:14.5px;margin:16px 0 30px}.note b{color:#f3d894}
 footer{border-top:1px solid var(--line);padding:24px 0 38px;color:var(--faint);font-size:13px}
 footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
+footer a{color:#9fc6cb}
 @media (max-width:1020px){.console{grid-template-columns:1fr 1fr}.map-panel{grid-column:1/-1;order:-1}.coast{min-height:0}}
 @media (max-width:680px){.realmap{min-height:420px}.brand{font-size:14px}.chip{font-size:11.5px;padding:2px 8px}.console,.tables,.method{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}
 .kpi .n{font-size:27px}.chip.hide-s{display:none}.wrap{padding:0 14px}.topbar .wrap{padding:11px 14px}
@@ -508,7 +536,7 @@ def render_site(s):
 <header class="topbar"><div class="wrap">
   <div class="brand"><span class="live"></span>مؤشر الموانئ السورية</div>
   <div class="spacer"></div>
-  <span class="chip hide-s">المصدر <b>IMF PortWatch</b></span>
+  <span class="chip hide-s"><b>IMF PortWatch</b></span>
   <span class="chip">البيانات حتى <b dir="ltr">{_esc(s['date_max'])}</b></span>
 </div></header>
 
@@ -537,7 +565,7 @@ def render_site(s):
       <h2>الموانئ</h2><p class="sub">اختر ميناءً لتفصيله على الخريطة واللوحة</p>
       {''.join(rows)}
     </aside>
-    <div class="panel map-panel"><div class="map-head"><h2>الساحل السوري</h2><span>رصد AIS فضائي</span></div>{_map(yearly, latest)}<div class="map-foot"><span>الحلقة ∝ نداءات {latest}</span><span>بانياس: حلقة متقطعة = تغطية ناقصة</span></div></div>
+    <div class="panel map-panel"><div class="map-head"><h2>الساحل السوري</h2><span>رصد AIS فضائي</span></div>{_map(yearly, latest)}<div class="map-foot"><span>مساحة الحلقة تقارب نسبة نداءات {latest} (حد أدنى للرؤية)؛ الرقم في البطاقة هو المرجع</span><span>بانياس: حلقة متقطعة = تغطية ناقصة</span></div></div>
     <aside class="panel" aria-label="تفصيل الميناء المختار">{''.join(details)}</aside>
   </div>
 
@@ -589,9 +617,12 @@ def render_site(s):
 </main>
 
 <footer><div class="wrap">
-  <span>Source: IMF, PortWatch — بيانات مجمّعة، استخدام غير تجاري.</span><span>UNCTAD LSCI/PLSCI — CC BY 3.0 IGO.</span>
+  <span dir="ltr">Sources: Kpler; UN Global Platform; <a href="https://portwatch.imf.org" target="_blank" rel="noopener">IMF PortWatch (portwatch.imf.org)</a></span>
+  <span>بيانات مجمّعة محوّلة إلى مؤشر مرئي بـAIS (تجميع شهري/سنوي ومشتقات)؛ الخام اليومي لا يُعاد نشره هنا. إعادة الاستخدام بشروط <a href="https://www.imf.org/en/about/copyright-and-terms" target="_blank" rel="noopener">IMF</a>، والتجاري بإذن مسبق عبر <span dir="ltr">copyright@imf.org</span>.</span>
+  <span dir="ltr">Source: United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI) — <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>.</span>
+  <span dir="ltr">Imagery: Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0.</span>
   <span class="spacer"></span>
-  <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(s['raw_sha256'][:16])}…</span></span>
+  <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة مصدر الخام <span dir="ltr">{_esc(s['raw_sha256'][:16])}…</span></span>
 </div></footer>
 
 <script>

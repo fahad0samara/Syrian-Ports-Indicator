@@ -1,20 +1,19 @@
 {
- "schema_version": 1,
+ "schema_version": 2,
  "generated_at": "2026-12-23T13:17:29.324460+00:00",
  "source": "IMF PortWatch",
- "attribution": "Source: IMF, PortWatch",
+ "attribution": "Sources: Kpler; UN Global Platform; IMF PortWatch (portwatch.imf.org)",
+ "license": "Derived aggregates transformed from IMF PortWatch daily data (monthly/yearly aggregation and derived indicators); the raw daily rows are not redistributed here. Reuse is subject to IMF terms (https://www.imf.org/en/about/copyright-and-terms); commercial redistribution requires prior permission via copyright@imf.org. No CC BY licence is claimed over IMF data.",
+ "source_url": "https://portwatch.imf.org",
+ "terms_url": "https://www.imf.org/en/about/copyright-and-terms",
+ "raw_redistributed": false,
  "rows": 8727,
  "date_min": "2019-01-01",
  "date_max": "2026-12-18",
  "total_portcalls": 3415,
- "raw_file": "data/raw/portwatch_syria_2026-12-23.json",
+ "raw_snapshot_local_only": "portwatch_syria_2026-12-23.json",
  "raw_sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
  "files": [
-  {
-   "path": "data/raw/portwatch_syria_2026-12-23.json",
-   "sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
-   "size": 4525736
-  },
   {
    "path": "data/raw/ledger.jsonl",
    "sha256": "69210b5b07a2a1ebf4b5157b9848701f4aa46426ea74497dc9bf3b8afc7b7c1d",
@@ -22,28 +21,28 @@
   },
   {
    "path": "data/raw/SHA256SUMS.txt",
-   "sha256": "8f3b54886df4da0e518f1e6a3738cdde4d8c3f114c0b8a22333ac9e88f855c2f",
-   "size": 198
+   "sha256": "16e99eb78b9c9c03c19454ee982d466eb6d43241d66ca248609f064c1e376b77",
+   "size": 100
   },
   {
    "path": "data/summary.json",
-   "sha256": "2fb1cd5328b1878b199d1a6b7de7accb73596a722504b133bb445d6daa31a806",
-   "size": 100009
+   "sha256": "965b84654043b14e91e6414779c365a6a8a69f8f66d77f42c0fa228382bbd5a8",
+   "size": 101335
   },
   {
    "path": "index.html",
-   "sha256": "75ac07950448b74e66af69ac33f69015ec7a9cb3f78208b2fd2701fe61a7be73",
-   "size": 220354
+   "sha256": "b2d710cfed3057c3c9aa0295c9e339eadedde7fb8616d38120d5a0e37d5cb549",
+   "size": 63613
   },
   {
    "path": "site/index.html",
-   "sha256": "75ac07950448b74e66af69ac33f69015ec7a9cb3f78208b2fd2701fe61a7be73",
-   "size": 220354
+   "sha256": "b2d710cfed3057c3c9aa0295c9e339eadedde7fb8616d38120d5a0e37d5cb549",
+   "size": 63613
   },
   {
    "path": "data/raw/unctad_lsci_plsci_2026-12-23.json",
-   "sha256": "0a7ce0bc0fd587cc0e79253cc2cf6d0ae00e05f82d295c655e91d28d0dd58fab",
-   "size": 19288
+   "sha256": "81285451aed05bb1f9adaf03c6a14c0649fd7c3a5bf8ec7b9288bf33ee3f1bde",
+   "size": 19349
   }
  ]
 }
