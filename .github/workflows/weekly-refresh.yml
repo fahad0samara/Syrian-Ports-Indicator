@@ -1,0 +1,76 @@
+# Weekly refresh: re-pull IMF PortWatch, rebuild, test, commit, Pages redeploys.
+# No secrets needed: PortWatch is keyless and GITHUB_TOKEN is implicit.
+# Activation: copy this file to .github/workflows/weekly-refresh.yml
+# (the Muse GitHub App cannot write workflow files; use the web editor).
+# Pages source must stay "Deploy from a branch: main / (root)" so the
+# bot commit below republishes the site automatically.
+name: weekly-refresh
+
+on:
+  schedule:
+    # Mondays 04:23 UTC (PortWatch updates weekly; 07:23 Asia/Damascus)
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish even if the shrink guard trips"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: weekly-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify published state before touching it
+        run: python3 src/build.py --check
+      - name: Fetch PortWatch and rebuild (shrink-guarded)
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            python3 src/build.py --force
+          else
+            python3 src/build.py
+          fi
+      - name: Verify rebuilt state
+        run: python3 src/build.py --check
+      - name: Tests
+        run: |
+          pip install --quiet pytest
+          python3 -m pytest -q
+      - name: Commit refreshed data and site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/manifest.json data/summary.json data/raw index.html site/index.html
+          if git diff --cached --quiet; then
+            echo "No changes; PortWatch has not advanced."
+          else
+            git commit -m "data: weekly PortWatch refresh $(date -u +%F)"
+            git push
+          fi
+      - name: Alert on failure (one deduplicated issue)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="[alert] Weekly ports refresh failing"
+          existing=$(gh issue list --state open --search "$title in:title" \
+            --json number --jq '.[0].number // empty')
+          body="Weekly refresh failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID — published data was left untouched by the shrink guard."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
