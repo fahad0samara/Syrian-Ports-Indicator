@@ -26,9 +26,11 @@
 - **حارس الانكماش**: سحب بصفوف أقل أو `date_max` أبكر أو مجموع نداءات
   أقل من المنشور يُرفض (exit 2) ولا يُكتب شيء. التجاوز اليدوي الواعي:
   تشغيل يدوي مع `force=true` أو `python3 src/build.py --force`.
-- **الخام**: لقطة `data/raw/portwatch_syria_YYYY-MM-DD.json.gz` واحدة في
-  الشجرة (الأحدث)، بصمتها SHA-256 في `data/manifest.json` و
+- **الخام**: لقطة نصية غير مضغوطة
+  `data/raw/portwatch_syria_YYYY-MM-DD.json` واحدة في الشجرة (الأحدث؛
+  ومثلها خام UNCTAD النصي)، بصمتها SHA-256 في `data/manifest.json` و
   `data/raw/SHA256SUMS.txt`، وسجل كل سحب في `data/raw/ledger.jsonl`
+  (لقطات `.json.gz` القديمة ما زالت قابلة للقراءة، وأي بناء يحوّلها لنصية)
   (تاريخ، بصمة، صفوف، `date_max`) لا يُحذف أبداً. تاريخ git يحتفظ
   باللقطات السابقة.
 - **البيان**: `data/manifest.json` يدرج كل ملف منشور ببصمته وحجمه.

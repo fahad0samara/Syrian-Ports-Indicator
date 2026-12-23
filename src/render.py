@@ -219,14 +219,25 @@ def _derived_section(s):
     for pid,ar,latin,colour,*_ in PORT_META:
         v=d["ports"][pid]; sh=v["type_shares_pct"]
         top=max(sh,key=lambda k:sh[k] or 0)
-        rows+=(f'<tr><td><span class="pr-dot" style="display:inline-block;background:{colour}"></span> {ar}</td>'
+        # Small base (Baniyas: 10 vs 7): a tenth-of-a-percent figure is
+        # false precision - one call swings it by ~14 points. Flag it
+        # in the row itself and round the percentage.
+        small = (v["calls_13w_prev_year"] or 0) < 30
+        diff = int(round(v["calls_13w"] - v["calls_13w_prev_year"]))
+        warn = (f'<br><small class="warn-text">⚠ قاعدة صغيرة — فرق '
+                f'{diff} نداءات فقط؛ النسبة وحصة النوع والطن/نداء '
+                f'حساسة لنداء واحد وتُقرأ بحذر</small>') if small else ""
+        yoy = (f'≈{v["calls_13w_yoy_pct"]:+.0f}%' if small
+               else f'{v["calls_13w_yoy_pct"]:+.1f}%')
+        median = v["tanker_median_gap_days_12m"]
+        rows+=(f'<tr><td><span class="pr-dot" style="display:inline-block;background:{colour}"></span> {ar}{warn}</td>'
                f'<td class="num">{_fmt(v["calls"])}</td>'
                f'<td>{TYPE_AR[top]} {sh[top]:.0f}%</td>'
                f'<td class="num">{_fmt(v["est_tonnes_per_call"]) if v["est_tonnes_per_call"] else "—"}</td>'
                f'<td class="num">{_fmt(v["calls_13w"])} مقابل {_fmt(v["calls_13w_prev_year"])}'
-               f' (<span dir="ltr">{v["calls_13w_yoy_pct"]:+.1f}%</span>)</td>'
+               f' (<span dir="ltr">{yoy}</span>){" قاعدة صغيرة" if small else ""}</td>'
                f'<td class="num">{v["tanker_call_days_12m"]} يوم'
-               f'{" · وسيط فجوة "+str(v["tanker_median_gap_days_12m"])+" يوم" if v["tanker_median_gap_days_12m"] else ""}</td></tr>')
+               f'{" · وسيط فجوة "+("%g" % median)+" يوم" if median else ""}</td></tr>')
     c=d["coast_13w"]
     return f"""<section aria-labelledby="derived-h">
     <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
@@ -307,6 +318,8 @@ border-radius:13px;padding:14px 15px;margin-bottom:11px;color:var(--ink);font:in
 .spark{width:100%;height:auto;display:block;margin-top:10px}
 .spark-years{display:flex!important;justify-content:space-between;direction:ltr;color:var(--faint);font-size:11px;margin-top:2px}
 .tbl-note{color:var(--faint);font-size:12.5px;margin:10px 2px 0}
+.warn-text{color:var(--amber);font-size:12px;line-height:1.5}
+.partial{color:var(--amber);font-size:12px;white-space:nowrap}
 .detail-row{display:flex;justify-content:space-between;gap:14px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
 .detail-row:last-child{border-bottom:none}
 .detail-row .k{color:var(--muted)}.detail-row .v{font-weight:700;text-align:left}
@@ -366,6 +379,25 @@ def render_site(s):
         top = max(agg, key=agg.get) if agg else None
         dom[pid] = (TYPE_AR[top], agg[top]) if top else ("—", 0)
     last_month = sorted({m["month"] for m in s["monthly"]})[-1]
+    # Partial-period flags: the latest year/month are incomplete when
+    # date_max is not their last day; tables must carry the warning
+    # themselves because they are what gets quoted.
+    import calendar as _cal
+    date_max = s.get("date_max", "")
+    year_partial = bool(date_max) and date_max < f"{latest}-12-31"
+    _ly, _lm = int(last_month[:4]), int(last_month[5:7])
+    month_partial = bool(date_max) and int(date_max[8:10]) < _cal.monthrange(_ly, _lm)[1]
+    month_days = next((m["days"] for m in s["monthly"]
+                       if m["month"] == last_month), None)
+    partial_year_mark = (f' <span class="partial">(جزئي حتى '
+                         f'<span dir="ltr">{_esc(date_max)}</span>)</span>'
+                         if year_partial else "")
+    partial_month_mark = (f' <span class="partial">(جزئي حتى '
+                          f'<span dir="ltr">{_esc(date_max)}</span>)</span>'
+                          if month_partial else "")
+    # Same-period YoY (build.yoy_same_period); fall back to full-year
+    # comparison only for summaries built before that field existed.
+    yoy = s.get("yoy_same_period") or {}
     pivot = defaultdict(dict)
     for m in s["monthly"]:
         pivot[m["month"]][m["portid"]] = m["portcalls"] or 0
@@ -373,7 +405,14 @@ def render_site(s):
     rows = []
     for i, (pid, ar, latin, colour, *_c) in enumerate(PORT_META):
         v, pv = yearly[ar].get(latest, 0), yearly[ar].get(prev, 0)
-        delta = (v - pv) / pv * 100 if pv else 0
+        _yp = (yoy.get("ports") or {}).get(pid)
+        if _yp and _yp.get("growth_pct") is not None:
+            delta = _yp["growth_pct"]
+            delta_label = (f'مقابل نفس الفترة من {prev} حتى '
+                           f'{yoy["prev_cutoff"]} ({_fmt(_yp["prev_same_period"])})')
+        else:
+            delta = (v - pv) / pv * 100 if pv else 0
+            delta_label = f'مقابل {prev} ({_fmt(pv)})'
         series = [yearly[ar].get(y, 0) for y in years]
         status = ('<span class="pr-status warn">تغطية ناقصة</span>' if pid == "port2228"
                   else '<span class="pr-status">مرصود</span>')
@@ -383,7 +422,7 @@ def render_site(s):
     <span class="pr-name">{ar}</span><span class="pr-latin">{latin}</span>{status}</span>
   <span class="pr-num">{_fmt(v)}</span>
   <span class="pr-unit">نداء مرئي في {latest} حتى الآن</span>
-  <span class="pr-delta" style="color:{colour}"><span dir="ltr">+{delta:.0f}%</span> <span>مقابل {prev} ({_fmt(pv)})</span></span>
+  <span class="pr-delta" style="color:{colour}"><span dir="ltr">{delta:+.0f}%</span> <span>{delta_label}</span></span>
   {_spark(series, colour)}<span class="spark-years"><span>{years[0]}</span><span>{latest}</span></span>
   <span class="pr-meta">أكثر الأنواع رصداً: <b>{dom[pid][0]}</b> — {_fmt(dom[pid][1])} نداء</span>
 </button>""")
@@ -401,20 +440,20 @@ def render_site(s):
         details.append(f"""<div class="detail" data-detail="{pid}"{' hidden' if i else ''}>
   <h2>{ar} <span class="pr-latin">{latin}</span></h2>
   <p class="sub">تفصيل {latest} — اضغط ميناءً في القائمة للتبديل</p>
-  <div class="detail-row"><span class="k">نداءات {latest}</span><span class="v">{_fmt(yearly[ar].get(latest,0))}</span></div>
+  <div class="detail-row"><span class="k">نداءات {latest}{partial_year_mark}</span><span class="v">{_fmt(yearly[ar].get(latest,0))}</span></div>
   <div class="detail-row"><span class="k">حصته من الساحل</span><span class="v">{share:.0f}%</span></div>
-  <div class="detail-row"><span class="k">آخر شهر ({last_month})</span><span class="v">{_fmt(pivot[last_month].get(pid,0))} نداء</span></div>
-  <div class="detail-row"><span class="k">نداءات {prev}</span><span class="v">{_fmt(yearly[ar].get(prev,0))}</span></div>
+  <div class="detail-row"><span class="k">آخر شهر ({last_month}){partial_month_mark}</span><span class="v">{_fmt(pivot[last_month].get(pid,0))} نداء</span></div>
+  <div class="detail-row"><span class="k">نداءات {prev} (سنة كاملة)</span><span class="v">{_fmt(yearly[ar].get(prev,0))}</span></div>
   <div class="types"><p class="sub">حسب نوع السفينة — {latest}</p>{bars}</div>
 </div>""")
 
     yrows = "".join(
-        f"<tr><td>{y}</td>" + "".join(
+        f"<tr><td>{y}{partial_year_mark if y == latest else ''}</td>" + "".join(
             f'<td class="num">{_fmt(yearly[ar].get(y,0))}</td>' for _, ar, *_ in PORT_META)
         + f'<td class="num"><b>{_fmt(totals[y])}</b></td></tr>' for y in years)
     months = sorted(pivot)[-12:]
     mrows = "".join(
-        f"<tr><td>{mo}</td>" + "".join(
+        f"<tr><td>{mo}{partial_month_mark if mo == last_month else ''}</td>" + "".join(
             f'<td class="num">{_fmt(pivot[mo].get(pid,0))}</td>' for pid, *_ in PORT_META)
         + f'<td class="num"><b>{_fmt(sum(pivot[mo].values()))}</b></td></tr>'
         for mo in reversed(months))
@@ -422,7 +461,16 @@ def render_site(s):
         f'<button type="button" data-toggle="{pid}" aria-pressed="true">'
         f'<span class="dot" style="background:{colour}"></span>{ar}</button>'
         for pid, ar, latin, colour, *_ in PORT_META)
-    growth = (totals[latest] - totals[prev]) / totals[prev] * 100 if totals[prev] else 0
+    _yc = yoy.get("coast") or {}
+    if _yc.get("growth_pct") is not None:
+        growth = _yc["growth_pct"]
+        growth_label = (f'مقابل نفس الفترة من {prev} حتى '
+                        f'<span dir="ltr">{_esc(yoy["prev_cutoff"])}</span> '
+                        f'({_fmt(_yc["prev_same_period"])} نداء) — مقارنة '
+                        f'متماثلة الفترة؛ {prev} كاملة {_fmt(_yc["prev_full_year"])}')
+    else:
+        growth = (totals[latest] - totals[prev]) / totals[prev] * 100 if totals[prev] else 0
+        growth_label = f'مقابل {prev} ({_fmt(totals[prev])} نداء)'
 
     audit_rows = "".join(
         f'<tr><td>{_esc(a["label"])}</td><td class="num">{_fmt(a["official"])}</td>'
@@ -436,6 +484,14 @@ def render_site(s):
         '<th class="num">رسمي</th><th class="num">مرئي بـAIS</th>'
         '<th class="num">تغطية</th><th>ملاحظة الفترة</th></tr></thead>'
         f'<tbody>{audit_rows}</tbody></table></div>') if audit_rows else ""
+    _ban = next((a for a in s.get("official_audit", [])
+                 if a.get("ais_visible_field") == "tanker"), None)
+    baniyas_note = (
+        f' في بانياس تحديداً لم ترَ الإشارة إلا {_fmt(_ban["ais_visible"])} '
+        f'ناقلة من {_fmt(_ban["official"])} رسمية في فترة المقارنة '
+        f'(تغطية متماثلة ناقلات/ناقلات {_ban["coverage_pct"]:.1f}%) — '
+        f'فغياب الناقلات عن AIS هو النتيجة، لا رقم صغير مطمئن.'
+        if _ban else "")
     return f"""<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -463,10 +519,10 @@ def render_site(s):
   <div class="kpis">
     <div class="kpi hot"><div class="n">{_fmt(totals[latest])}</div>
       <div class="l">نداء في {latest} حتى <span dir="ltr">{_esc(s['date_max'])}</span></div></div>
-    <div class="kpi"><div class="n" dir="ltr">+{growth:.0f}%</div>
-      <div class="l">مقابل {prev} ({_fmt(totals[prev])} نداء)</div></div>
+    <div class="kpi"><div class="n" dir="ltr">{growth:+.1f}%</div>
+      <div class="l">{growth_label}</div></div>
     <div class="kpi"><div class="n">{_fmt(totals[years[-3]])}</div>
-      <div class="l">نداء في {years[-3]}</div></div>
+      <div class="l">نداء في {years[-3]} (سنة كاملة)</div></div>
     <div class="kpi"><div class="n">{_fmt(s['rows'])}</div>
       <div class="l">صف يومي منذ {years[0]}</div></div>
   </div>
@@ -493,11 +549,11 @@ def render_site(s):
       <div class="panel"><table><caption>نداءات سنوية مرئية بـAIS</caption>
         <thead><tr><th>السنة</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
         <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
-        <tbody>{yrows}</tbody></table><p class="tbl-note">الصفر يعني لا نداء مرئياً مسجلاً في AIS، لا غياب حركة فعلياً.</p></div>
+        <tbody>{yrows}</tbody></table><p class="tbl-note">الصفر يعني لا نداء مرئياً مسجلاً في AIS، لا غياب حركة فعلياً.{f' صف {latest} جزئي حتى <span dir="ltr">{_esc(date_max)}</span> فلا يُقارن بسنة كاملة.' if year_partial else ''}</p></div>
       <div class="panel"><table><caption>آخر 12 شهراً</caption>
         <thead><tr><th>الشهر</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
         <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
-        <tbody>{mrows}</tbody></table></div>
+        <tbody>{mrows}</tbody></table>{f'<p class="tbl-note">شهر {last_month} جزئي حتى <span dir="ltr">{_esc(date_max)}</span> ({month_days} يوماً) فلا يُقارن بشهر كامل.</p>' if month_partial else ''}</div>
     </div>
   </section>
 
@@ -523,7 +579,7 @@ def render_site(s):
     <div class="note"><b>بانياس والفجوة الرسمية:</b> أرقام بانياس هنا ناقصة بشدة لأن
     ناقلاتها غالباً تُطفئ AIS. الأرقام الرسمية أعلى بكثير من المرصود
     (2,918 سفينة في اللاذقية وطرطوس خلال سنتين، و381 ناقلة في بانياس)
-    مقابل ما تلتقطه الإشارة — لذلك يُقرأ المؤشر كاتجاه مرئي، لا كعدد رسمي.</div>
+    مقابل ما تلتقطه الإشارة — لذلك يُقرأ المؤشر كاتجاه مرئي، لا كعدد رسمي.{baniyas_note}</div>
   </section>
 </main>
 

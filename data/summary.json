@@ -3791,6 +3791,8 @@
    "unit": "سفينة",
    "period_note": "فترة مطابقة تماماً",
    "ais_visible": 590.0,
+   "ais_visible_field": "portcalls",
+   "ais_visible_all_types": 590.0,
    "coverage_pct": 62.4,
    "gap": 355.0
   },
@@ -3801,6 +3803,8 @@
    "unit": "سفينة",
    "period_note": "الرسمي «سنتان» بلا حدود دقيقة؛ المقارنة 2025-01 حتى آخر شهر متاح، تقريبية",
    "ais_visible": 2020.0,
+   "ais_visible_field": "portcalls",
+   "ais_visible_all_types": 2020.0,
    "coverage_pct": 69.2,
    "gap": 898.0
   },
@@ -3809,10 +3813,12 @@
    "label": "بانياس — ناقلات سنتان (310 استيراد + 71 تصدير)",
    "official": 381,
    "unit": "ناقلة",
-   "period_note": "نفس فترة السنتين التقريبية؛ بانياس أشد نقصاً (AIS مطفأ)",
-   "ais_visible": 55.0,
-   "coverage_pct": 14.4,
-   "gap": 326.0
+   "period_note": "نفس فترة السنتين التقريبية؛ بانياس أشد نقصاً (AIS مطفأ) — مقارنة متماثلة ناقلة/ناقلة: البسط ناقلة مرئية بـAIS فقط؛ نداءات كل الأنواع المرئية (55) لا تدخل البسط لأنها ليست ناقلة",
+   "ais_visible": 0.0,
+   "ais_visible_field": "tanker",
+   "ais_visible_all_types": 55.0,
+   "coverage_pct": 0.0,
+   "gap": 381.0
   }
  ],
  "derived": {
@@ -3835,7 +3841,7 @@
     "calls_13w_prev_year": 100,
     "calls_13w_yoy_pct": 36.0,
     "tanker_call_days_12m": 7,
-    "tanker_median_gap_days_12m": 4
+    "tanker_median_gap_days_12m": 3.5
    },
    "port2227": {
     "name": "طرطوس",
@@ -3880,6 +3886,38 @@
    "calls": 338,
    "prev_year": 247,
    "yoy_pct": 36.8
+  }
+ },
+ "yoy_same_period": {
+  "latest_year": "2026",
+  "prev_year": "2025",
+  "as_of": "2026-12-18",
+  "prev_cutoff": "2025-12-18",
+  "coast": {
+   "latest": 1260,
+   "prev_same_period": 785,
+   "prev_full_year": 815,
+   "growth_pct": 60.5
+  },
+  "ports": {
+   "port26": {
+    "latest": 501,
+    "prev_same_period": 278,
+    "prev_full_year": 293,
+    "growth_pct": 80.2
+   },
+   "port2227": {
+    "latest": 727,
+    "prev_same_period": 484,
+    "prev_full_year": 499,
+    "growth_pct": 50.2
+   },
+   "port2228": {
+    "latest": 32,
+    "prev_same_period": 23,
+    "prev_full_year": 23,
+    "growth_pct": 39.1
+   }
   }
  },
  "unctad": {
@@ -5135,6 +5173,6 @@
   "source": "UNCTADstat",
   "raw_sha256": "0a7ce0bc0fd587cc0e79253cc2cf6d0ae00e05f82d295c655e91d28d0dd58fab",
   "stale": false,
-  "raw_file": "data/raw/unctad_lsci_plsci_2026-12-23.json.gz"
+  "raw_file": "data/raw/unctad_lsci_plsci_2026-12-23.json"
  }
 }

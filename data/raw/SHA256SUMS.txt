@@ -1,1 +1,2 @@
-bf2839285dd3f407c6de3f719e978be5253b014733b46d4de6d3b4416eab7c9a  portwatch_syria_2026-12-23.json.gz (sha256 of decompressed payload)
+2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a  portwatch_syria_2026-12-23.json
+0a7ce0bc0fd587cc0e79253cc2cf6d0ae00e05f82d295c655e91d28d0dd58fab  unctad_lsci_plsci_2026-12-23.json

@@ -9,12 +9,28 @@ Accumulation protection (aviation-project standard):
 - shrink guard: a fetch with fewer rows, an earlier date_max, or a lower
   total portcalls than the published summary is refused (exit 2) unless
   --force; the previous raw snapshot and site stay untouched.
-- raw snapshots are gzip-compressed, SHA-256 fingerprinted, and every fetch
-  is appended to data/raw/ledger.jsonl (permanent fetch history).
+- raw snapshots are plain-text JSON (uncompressed, so they can be pushed
+  as text files), SHA-256 fingerprinted, and every fetch is appended to
+  data/raw/ledger.jsonl (permanent fetch history). Legacy gzip snapshots
+  (.json.gz) are still readable everywhere a snapshot is loaded, and the
+  next publish rewrites them as plain .json.
 - data/manifest.json lists every published data file with sha256+size;
   `--check` verifies manifest, raw fingerprint, and DB integrity offline.
 - `--offline` rebuilds DB/summary/site from the latest raw snapshot,
-  no network (used by tests and disaster recovery).
+  no network (used by tests and disaster recovery). An offline rebuild is
+  NOT a fetch: it never appends to the ledger, and repeating it leaves the
+  tree byte-identical (ledger appends are also deduplicated by raw_sha256,
+  so re-publishing the same payload cannot double-record a fetch).
+- freshness guard (live fetches only): if PortWatch has not advanced past
+  the published data, nothing is written (explicit no-op, exit 0) instead
+  of re-stamping stale data as fresh. If it still has not advanced and
+  date_max is older than --max-stale-days (default STALE_MAX_AGE_DAYS),
+  the run is refused with exit 3 and nothing is written, so the weekly
+  workflow fails loudly and opens its alert issue. Data that advanced but
+  is still older than the threshold is published with a loud warning
+  (refusing it would keep even older data on the site); --force overrides
+  the refusal. Offline rebuilds are exempt: rebuilding an old snapshot on
+  purpose is disaster recovery, not stagnation.
 """
 import argparse
 import csv
@@ -22,6 +38,7 @@ import gzip
 import io
 import hashlib
 import json
+import math
 import sqlite3
 import sys
 import urllib.parse
@@ -47,6 +64,15 @@ TYPE_FIELDS = ["portcalls_container", "portcalls_dry_bulk",
 TYPE_KEYS = {"portcalls_container": "container", "portcalls_dry_bulk": "dry_bulk",
              "portcalls_general_cargo": "general_cargo", "portcalls_roro": "roro",
              "portcalls_tanker": "tanker"}
+# Every numeric field PortWatch is asked for; all must be present, finite
+# and non-negative in every row (see validate_rows).
+NUMERIC_FIELDS = [f for f in FIELDS.split(",")
+                  if f not in ("portid", "portname", "date")]
+# Freshness threshold: a live fetch whose date_max is older than this AND
+# which has not advanced past the published data is refused (exit 3).
+# PortWatch normally lags ~5 days, so 14 leaves a missed weekly cycle of
+# slack. Fahad's call to tune (--max-stale-days overrides per run).
+STALE_MAX_AGE_DAYS = 14
 # UNCTADstat second witness: LSCI (Syria, M49 760) + PLSCI (SYLTK/SYTTS),
 # quarterly container connectivity from MDS Transmodal schedules - fully
 # independent of AIS. CC BY 3.0 IGO, keyless OData CSV (needs a UA header,
@@ -75,6 +101,9 @@ OFFICIAL = [
      "label": "بانياس — ناقلات سنتان (310 استيراد + 71 تصدير)",
      "ports": ["port2228"], "months": None,
      "official": 381, "unit": "ناقلة",
+     # Like-for-like: the official unit is tankers, so the AIS numerator
+     # must be tanker calls only (monthly key "tanker"), never all types.
+     "visible_field": "tanker",
      "period_note": "نفس فترة السنتين التقريبية؛ بانياس أشد نقصاً (AIS مطفأ)"},
 ]
 
@@ -106,37 +135,75 @@ def fetch():
     return rows
 
 
-def validate_rows(rows):
-    """Return list of problems; empty means the fetch is publishable."""
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def validate_rows(rows, today=None):
+    """Return list of problems; empty means the fetch is publishable.
+
+    Strict on purpose (audit 2026-12-23): every numeric field must be
+    present, a real finite number and non-negative -- a missing field used
+    to read as 0, import/export were never checked, and NaN slipped past
+    every comparison (NaN < 0 and |NaN| > 0.5 are both False). All ports
+    must span the identical date range, so one lagging port cannot hide
+    behind the others' progress, and no date may lie in the future.
+    """
     problems = []
     if not rows:
         return ["no rows returned"]
+    if today is None:
+        today = datetime.now(timezone.utc).date()
     seen = set()
     per_port = defaultdict(list)
     for r in rows:
-        pid, d = r.get("portid"), norm_date(r.get("date"))
+        pid = r.get("portid")
         if pid not in PORTS:
             problems.append(f"unknown portid {pid!r}")
+            continue
+        try:
+            d = date.fromisoformat(norm_date(r.get("date"))).isoformat()
+        except (TypeError, ValueError):
+            problems.append(f"bad date {r.get('date')!r} for {pid}")
             continue
         if (pid, d) in seen:
             problems.append(f"duplicate {pid} {d}")
         seen.add((pid, d))
         per_port[pid].append(d)
-        pc = r.get("portcalls") or 0
-        if pc < 0:
-            problems.append(f"negative portcalls {pid} {d}")
-        type_sum = sum(r.get(f) or 0 for f in TYPE_FIELDS)
-        if abs(type_sum - pc) > 0.5:
-            problems.append(f"type sum {type_sum} != portcalls {pc} at {pid} {d}")
+        for f in NUMERIC_FIELDS:
+            if f not in r or r[f] is None:
+                problems.append(f"missing {f} at {pid} {d}")
+            elif not _is_number(r[f]):
+                problems.append(f"non-numeric {f}={r[f]!r} at {pid} {d}")
+            elif not math.isfinite(r[f]):
+                problems.append(f"non-finite {f}={r[f]!r} at {pid} {d}")
+            elif r[f] < 0:
+                problems.append(f"negative {f}={r[f]} at {pid} {d}")
+        pc, types = r.get("portcalls"), [r.get(f) for f in TYPE_FIELDS]
+        if _is_number(pc) and math.isfinite(pc) and \
+                all(_is_number(t) and math.isfinite(t) for t in types):
+            type_sum = sum(types)
+            if abs(type_sum - pc) > 0.5:
+                problems.append(
+                    f"type sum {type_sum} != portcalls {pc} at {pid} {d}")
+    ranges = {}
     for pid in PORTS:
         days = sorted(per_port.get(pid, []))
         if not days:
             problems.append(f"no rows for {pid}")
             continue
+        ranges[pid] = (days[0], days[-1])
         cur, end = date.fromisoformat(days[0]), date.fromisoformat(days[-1])
         if len(days) != (end - cur).days + 1:
             problems.append(f"date gaps for {pid}: {len(days)} rows "
                             f"{days[0]}..{days[-1]}")
+    if len(set(ranges.values())) > 1:
+        problems.append(f"port date ranges differ (lagging port?): {ranges}")
+    if ranges:
+        date_max = max(end for _, end in ranges.values())
+        if date.fromisoformat(date_max) > today:
+            problems.append(f"date_max {date_max} is in the future "
+                            f"(today {today.isoformat()})")
     return problems
 
 
@@ -172,6 +239,7 @@ def summarize(rows, stamp, sha, unctad=None):
                "monthly": monthly}
     summary["official_audit"] = official_audit(monthly)
     summary["derived"] = derived_indicators(rows)
+    summary["yoy_same_period"] = yoy_same_period(rows)
     if unctad:
         summary["unctad"] = unctad
     return summary
@@ -217,18 +285,33 @@ def fetch_unctad():
     return {"lsci_syria": lsci, "plsci": plsci}
 
 
+def read_raw_payload(path):
+    """Payload bytes of a raw snapshot: plain .json as-is, legacy
+    .json.gz decompressed. The payload (not the container) is what
+    raw_sha256 fingerprints, so both forms fingerprint identically."""
+    data = Path(path).read_bytes()
+    return gzip.decompress(data) if str(path).endswith(".gz") else data
+
+
+def _latest_snapshot(pattern):
+    raws = list((ROOT / "data/raw").glob(pattern))
+    if not raws:
+        return None
+    # Latest date wins; for the same date the plain .json beats a legacy
+    # .json.gz twin (plain sort would pick the .gz, which sorts later).
+    return max(raws, key=lambda p: (p.name.removesuffix(".gz"),
+                                    p.name.endswith(".json")))
+
+
 def latest_unctad_raw():
-    raws = sorted((ROOT / "data/raw").glob("unctad_lsci_plsci_*.json*"))
-    return raws[-1] if raws else None
+    return _latest_snapshot("unctad_lsci_plsci_*.json*")
 
 
 def load_unctad_snapshot():
     raw = latest_unctad_raw()
     if not raw:
         return None, None
-    data = gzip.decompress(raw.read_bytes()) if raw.suffix == ".gz" \
-        else raw.read_bytes()
-    return json.loads(data), raw.name
+    return json.loads(read_raw_payload(raw)), raw.name
 
 
 def derived_indicators(rows):
@@ -258,9 +341,14 @@ def derived_indicators(rows):
                              for r in prows if (r.get("portcalls_tanker") or 0) > 0)
         recent_tanker = [d for d in tanker_days if d > end - timedelta(days=365)]
         gaps = [(b - a).days for a, b in zip(recent_tanker, recent_tanker[1:])]
-        gaps_sorted = sorted(gaps)
-        median_gap = (gaps_sorted[len(gaps_sorted) // 2]
-                      if gaps_sorted else None)
+        # True median: average of the two middle gaps for an even count
+        # (e.g. [2,3,3,4,6,42] -> 3.5, not the upper median 4).
+        if gaps:
+            gs = sorted(gaps)
+            mid = len(gs) // 2
+            median_gap = gs[mid] if len(gs) % 2 else (gs[mid - 1] + gs[mid]) / 2
+        else:
+            median_gap = None
         out["ports"][pid] = {
             "name": PORTS[pid], "year": latest_year, "calls": calls,
             "type_shares_pct": shares,
@@ -280,22 +368,81 @@ def derived_indicators(rows):
 
 
 def official_audit(monthly):
-    """Coverage of AIS-visible calls vs published official aggregates."""
+    """Coverage of AIS-visible calls vs published official aggregates.
+
+    Like-for-like units: an item whose official unit is tankers
+    (``visible_field == "tanker"``, Baniyas) counts only AIS-visible
+    tanker calls in the numerator. Summing all vessel types there
+    compared tankers to everything and overstated Baniyas coverage.
+    """
     out = []
     for item in OFFICIAL:
         months = item["months"]
-        visible = sum(
-            r["portcalls"] for r in monthly
-            if r["portid"] in item["ports"]
-            and ((months is None and r["month"] >= "2025-01")
-                 or (months is not None and r["month"] in months)))
+        field = item.get("visible_field", "portcalls")
+
+        def _sum(f):
+            return sum(
+                r[f] for r in monthly
+                if r["portid"] in item["ports"]
+                and ((months is None and r["month"] >= "2025-01")
+                     or (months is not None and r["month"] in months)))
+
+        visible = _sum(field)
+        all_types = _sum("portcalls")
+        note = item["period_note"]
+        if field != "portcalls":
+            note += (f" — مقارنة متماثلة {item['unit']}/{item['unit']}: "
+                     f"البسط {item['unit']} مرئية بـAIS فقط؛ نداءات كل "
+                     f"الأنواع المرئية ({int(round(all_types))}) لا تدخل "
+                     f"البسط لأنها ليست {item['unit']}")
         out.append({**{k: item[k] for k in
-                       ("id", "label", "official", "unit", "period_note")},
+                       ("id", "label", "official", "unit")},
+                    "period_note": note,
                     "ais_visible": visible,
+                    "ais_visible_field": field,
+                    "ais_visible_all_types": all_types,
                     "coverage_pct": round(100 * visible / item["official"], 1)
                     if item["official"] else None,
                     "gap": item["official"] - visible})
     return out
+
+
+def yoy_same_period(rows):
+    """Latest year to date vs the SAME calendar period last year.
+
+    The latest year is usually partial (data to date_max), so comparing
+    it with the full previous year is asymmetric. This compares
+    Jan 1..date_max with Jan 1..same month-day of the previous year,
+    per port and for the coast, keeping the full previous year for
+    reference only.
+    """
+    date_max = max(norm_date(r["date"]) for r in rows)
+    latest_year = int(date_max[:4])
+    prev_year = latest_year - 1
+    try:
+        prev_cutoff = date(prev_year, int(date_max[5:7]),
+                           int(date_max[8:10])).isoformat()
+    except ValueError:  # Feb 29 in a leap latest year
+        prev_cutoff = f"{prev_year}-02-28"
+
+    def _total(pid, lo, hi):
+        return sum(r.get("portcalls") or 0 for r in rows
+                   if (pid is None or r["portid"] == pid)
+                   and lo <= norm_date(r["date"]) <= hi)
+
+    def _block(pid):
+        cur = _total(pid, f"{latest_year}-01-01", date_max)
+        prev_same = _total(pid, f"{prev_year}-01-01", prev_cutoff)
+        prev_full = _total(pid, f"{prev_year}-01-01", f"{prev_year}-12-31")
+        return {"latest": cur, "prev_same_period": prev_same,
+                "prev_full_year": prev_full,
+                "growth_pct": (round(100 * (cur / prev_same - 1), 1)
+                               if prev_same else None)}
+
+    return {"latest_year": str(latest_year), "prev_year": str(prev_year),
+            "as_of": date_max, "prev_cutoff": prev_cutoff,
+            "coast": _block(None),
+            "ports": {pid: _block(pid) for pid in PORTS}}
 
 
 def shrink_problems(new, old):
@@ -312,6 +459,49 @@ def shrink_problems(new, old):
         problems.append(f"total_portcalls {new['total_portcalls']} < "
                         f"published {old['total_portcalls']}")
     return problems
+
+
+def data_age_days(summary, on):
+    """How old the newest data day is, relative to date `on`."""
+    return (on - date.fromisoformat(summary["date_max"])).days
+
+
+def is_no_advance(new, old):
+    """True when a fetch carries exactly the published PortWatch data:
+    same row count, same date range, same total. (publish() additionally
+    compares a fingerprint of the rows themselves when the previous raw
+    snapshot is readable, and treats a changed UNCTAD payload as an
+    advance, so a same-total historical revision is not swallowed.)"""
+    if not old:
+        return False
+    return (new["rows"] == old.get("rows")
+            and new["date_min"] == old.get("date_min")
+            and new["date_max"] == old.get("date_max")
+            and new["total_portcalls"] == old.get("total_portcalls"))
+
+
+def rows_fingerprint(rows):
+    """Order-insensitive fingerprint of the data rows alone (no stamp),
+    so two fetches of identical data fingerprint identically."""
+    canon = sorted(rows, key=lambda r: (str(r.get("portid")),
+                                        norm_date(r.get("date"))))
+    return hashlib.sha256(json.dumps(
+        canon, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def append_ledger(entry):
+    """Append one fetch record to data/raw/ledger.jsonl, idempotently:
+    an entry whose raw_sha256 is already recorded is not appended again.
+    Returns True if a line was appended."""
+    path = ROOT / "data/raw/ledger.jsonl"
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if line.strip() and \
+                    json.loads(line).get("raw_sha256") == entry["raw_sha256"]:
+                return False
+    with open(path, "a") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return True
 
 
 def write_db(rows, stamp, sha, unctad=None):
@@ -370,6 +560,7 @@ def sha256_file(p):
 def write_manifest(summary, raw_name, unctad_raw_name=None):
     files = []
     rels = [f"data/raw/{raw_name}", "data/raw/ledger.jsonl",
+            "data/raw/SHA256SUMS.txt",
             "data/summary.json", "index.html", "site/index.html"]
     if unctad_raw_name:
         rels.append(f"data/raw/{unctad_raw_name}")
@@ -403,24 +594,55 @@ def check():
             problems.append(f"hash mismatch {f['path']}")
     raw = ROOT / manifest["raw_file"]
     if raw.exists():
-        payload = gzip.decompress(raw.read_bytes()) \
-            if raw.suffix == ".gz" else raw.read_bytes()
-        if hashlib.sha256(payload).hexdigest() != manifest["raw_sha256"]:
+        if hashlib.sha256(read_raw_payload(raw)).hexdigest() != \
+                manifest["raw_sha256"]:
             problems.append("raw payload fingerprint mismatch")
-    if manifest.get("unctad", {}).get("raw_file"):
-        uraw = ROOT / manifest["unctad"]["raw_file"]
-        if not uraw.exists():
-            problems.append("missing UNCTAD raw snapshot")
-        else:
-            upayload = gzip.decompress(uraw.read_bytes()) \
-                if uraw.suffix == ".gz" else uraw.read_bytes()
-            if hashlib.sha256(upayload).hexdigest() != \
-                    manifest["unctad"]["raw_sha256"]:
-                problems.append("UNCTAD raw fingerprint mismatch")
     summary = json.loads((ROOT / "data/summary.json").read_text())
     if summary["rows"] != manifest["rows"] or \
             summary["date_max"] != manifest["date_max"]:
         problems.append("summary/manifest counts disagree")
+    unctad = summary.get("unctad") or {}
+    if unctad.get("raw_file"):
+        uraw = ROOT / unctad["raw_file"]
+        if not uraw.exists():
+            problems.append("missing UNCTAD raw snapshot")
+        elif hashlib.sha256(read_raw_payload(uraw)).hexdigest() != \
+                unctad["raw_sha256"]:
+            problems.append("UNCTAD raw fingerprint mismatch")
+    # SHA256SUMS.txt: standard "<sha256>  <name>" lines over the raw
+    # files themselves (plain .json, so file hash == payload hash);
+    # it must cover both snapshots and every line must verify.
+    sums_path = ROOT / "data/raw/SHA256SUMS.txt"
+    if not sums_path.exists():
+        problems.append("missing data/raw/SHA256SUMS.txt")
+    else:
+        listed = {}
+        for line in sums_path.read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                listed[parts[1].lstrip("*")] = parts[0]
+        expected = {Path(manifest["raw_file"]).name}
+        if unctad.get("raw_file"):
+            expected.add(Path(unctad["raw_file"]).name)
+        for name in sorted(expected - set(listed)):
+            problems.append(f"SHA256SUMS.txt does not list {name}")
+        for name, sha in listed.items():
+            p = ROOT / "data/raw" / name
+            if not p.exists():
+                problems.append(f"SHA256SUMS.txt lists missing {name}")
+            elif sha256_file(p) != sha:
+                problems.append(f"SHA256SUMS.txt hash mismatch {name}")
+    # Ledger: the newest fetch record must be the published snapshot.
+    ledger_path = ROOT / "data/raw/ledger.jsonl"
+    if not ledger_path.exists():
+        problems.append("missing data/raw/ledger.jsonl")
+    else:
+        entries = [json.loads(x) for x in
+                   ledger_path.read_text().splitlines() if x.strip()]
+        if not entries:
+            problems.append("ledger.jsonl is empty")
+        elif entries[-1].get("raw_sha256") != manifest["raw_sha256"]:
+            problems.append("ledger last entry != manifest raw_sha256")
     db = ROOT / "data/ports.db"
     if db.exists():
         con = sqlite3.connect(db)
@@ -434,12 +656,18 @@ def check():
 
 
 def latest_raw():
-    raws = sorted((ROOT / "data/raw").glob("portwatch_syria_*.json*"))
-    return raws[-1] if raws else None
+    return _latest_snapshot("portwatch_syria_*.json*")
 
 
-def publish(rows, stamp, force=False, unctad_live=True):
-    problems = validate_rows(rows)
+def publish(rows, stamp, force=False, unctad_live=True, offline=False,
+            max_stale_days=STALE_MAX_AGE_DAYS):
+    """Publish rows fetched at `stamp` (ISO). Exit codes: 0 published or
+    explicit no-advance no-op, 2 shrink-guard refusal, 3 stale-data
+    refusal (live fetch, no advance, date_max too old). Refusals and
+    no-ops write nothing. `offline=True` marks a rebuild from the raw
+    snapshot: no ledger append, no freshness gate."""
+    stamp_date = date.fromisoformat(stamp[:10])
+    problems = validate_rows(rows, today=stamp_date)
     if problems:
         raise SystemExit("validation failed:\n- " + "\n- ".join(problems[:20]))
     payload = json.dumps({"fetched_at": stamp, "source": "IMF PortWatch",
@@ -479,41 +707,88 @@ def publish(rows, stamp, force=False, unctad_live=True):
         print("REFUSED (shrink guard), published data untouched:\n- "
               + "\n- ".join(shrink), file=sys.stderr)
         return 2
+    age = data_age_days(summary, stamp_date)
+    if not offline:
+        # A changed UNCTAD payload is an advance even if PortWatch stood
+        # still (compare data only: fetched_at changes every fetch).
+        unctad_changed = bool(unctad) and (
+            not old or not old.get("unctad")
+            or old["unctad"].get("data") != unctad["data"])
+        no_advance = is_no_advance(summary, old) and not unctad_changed
+        if no_advance:
+            # Confirm with the rows themselves when the previous raw
+            # snapshot is readable, so a same-total historical revision
+            # still publishes.
+            prev_raw = latest_raw()
+            if prev_raw:
+                try:
+                    prev = json.loads(read_raw_payload(prev_raw))
+                    no_advance = rows_fingerprint(prev["rows"]) == \
+                        rows_fingerprint(rows)
+                except Exception:
+                    pass  # unreadable previous raw: trust summary fields
+        if no_advance and not force:
+            if age > max_stale_days:
+                print(f"REFUSED (freshness guard): PortWatch has not "
+                      f"advanced past {summary['date_max']}, which is "
+                      f"{age} days old (> {max_stale_days}); published "
+                      f"data untouched. Source may have stalled.",
+                      file=sys.stderr)
+                return 3
+            print(f"no advance: PortWatch still at {summary['date_max']} "
+                  f"({age} days old); nothing written")
+            return 0
+        if age > max_stale_days:
+            print(f"WARNING: publishing data whose date_max "
+                  f"{summary['date_max']} is {age} days old "
+                  f"(> {max_stale_days})"
+                  + (" under --force" if force else
+                     "; it advanced, so it beats the published data"),
+                  file=sys.stderr)
     raw_dir = ROOT / "data/raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
-    raw_name = f"portwatch_syria_{stamp[:10]}.json.gz"
-    (raw_dir / raw_name).write_bytes(gzip.compress(payload, mtime=0))
+    # Plain-text JSON snapshots (uncompressed): pushable as text files,
+    # and the file bytes are the fingerprinted payload itself. Retention
+    # below also removes any legacy .json.gz twin of either snapshot.
+    raw_name = f"portwatch_syria_{stamp[:10]}.json"
+    (raw_dir / raw_name).write_bytes(payload)
     # Retention: latest raw only in tree; git history + ledger keep the past.
     for p in raw_dir.glob("portwatch_syria_*.json*"):
         if p.name != raw_name:
             p.unlink()
-    with open(raw_dir / "ledger.jsonl", "a") as fh:
-        fh.write(json.dumps({"fetched_at": stamp, "raw_file": raw_name,
-                             "raw_sha256": sha, "rows": summary["rows"],
-                             "date_max": summary["date_max"],
-                             "total_portcalls": summary["total_portcalls"]},
-                            ensure_ascii=False) + "\n")
-    (raw_dir / "SHA256SUMS.txt").write_text(
-        f"{sha}  {raw_name} (sha256 of decompressed payload)\n")
     unctad_raw_name = None
+    sums = [f"{sha}  {raw_name}"]
     if unctad:
-        unctad_raw_name = f"unctad_lsci_plsci_{unctad['fetched_at'][:10]}.json.gz"
+        unctad_raw_name = f"unctad_lsci_plsci_{unctad['fetched_at'][:10]}.json"
         upayload = json.dumps(
             {k: unctad[k] for k in ("fetched_at", "source", "attribution", "data")},
             ensure_ascii=False, sort_keys=True).encode()
-        (raw_dir / unctad_raw_name).write_bytes(gzip.compress(upayload, mtime=0))
+        (raw_dir / unctad_raw_name).write_bytes(upayload)
         for pth in raw_dir.glob("unctad_lsci_plsci_*.json*"):
             if pth.name != unctad_raw_name:
                 pth.unlink()
+        sums.append(f"{hashlib.sha256(upayload).hexdigest()}  "
+                    f"{unctad_raw_name}")
         summary["unctad"]["raw_file"] = f"data/raw/{unctad_raw_name}"
         (ROOT / "data/summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=1))
+    (raw_dir / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n")
     write_db(rows, stamp, sha, unctad=unctad)
     (ROOT / "data/summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1))
     html = render_site(summary)
     (ROOT / "site/index.html").write_text(html)
     (ROOT / "index.html").write_text(html)
+    if not offline:
+        # Record the fetch only once everything else succeeded, and only
+        # once per payload (append_ledger deduplicates by raw_sha256).
+        # Offline rebuilds are not fetches and never touch the ledger.
+        append_ledger({"fetched_at": stamp, "kind": "live-fetch",
+                       "force": bool(force), "raw_file": raw_name,
+                       "raw_sha256": sha, "rows": summary["rows"],
+                       "date_max": summary["date_max"],
+                       "date_max_age_days": age,
+                       "total_portcalls": summary["total_portcalls"]})
     write_manifest(summary, raw_name, unctad_raw_name)
     print(json.dumps({k: summary[k] for k in
                       ("rows", "date_min", "date_max", "total_portcalls")},
@@ -529,8 +804,15 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true",
                     help="verify manifest/raw/DB offline and exit")
     ap.add_argument("--force", action="store_true",
-                    help="publish even if the shrink guard trips")
+                    help="publish even if the shrink/freshness guard trips")
+    ap.add_argument("--max-stale-days", type=int,
+                    default=STALE_MAX_AGE_DAYS,
+                    help="refuse a live fetch that has not advanced and "
+                         "whose date_max is older than this many days "
+                         f"(default {STALE_MAX_AGE_DAYS})")
     args = ap.parse_args(argv)
+    if args.max_stale_days < 0:
+        ap.error("--max-stale-days must be >= 0")
     if args.check:
         problems = check()
         if problems:
@@ -543,13 +825,12 @@ def main(argv=None):
         if not raw:
             print("no raw snapshot found", file=sys.stderr)
             return 1
-        data = gzip.decompress(raw.read_bytes()) if raw.suffix == ".gz" \
-            else raw.read_bytes()
-        doc = json.loads(data)
+        doc = json.loads(read_raw_payload(raw))
         return publish(doc["rows"], doc["fetched_at"], force=args.force,
-                       unctad_live=False)
+                       unctad_live=False, offline=True)
     stamp = datetime.now(timezone.utc).isoformat()
-    return publish(fetch(), stamp, force=args.force)
+    return publish(fetch(), stamp, force=args.force,
+                   max_stale_days=args.max_stale_days)
 
 
 if __name__ == "__main__":

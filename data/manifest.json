@@ -7,38 +7,43 @@
  "date_min": "2019-01-01",
  "date_max": "2026-12-18",
  "total_portcalls": 3415,
- "raw_file": "data/raw/portwatch_syria_2026-12-23.json.gz",
+ "raw_file": "data/raw/portwatch_syria_2026-12-23.json",
  "raw_sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
  "files": [
   {
-   "path": "data/raw/portwatch_syria_2026-12-23.json.gz",
-   "sha256": "38366bc5b8913b6bf74b2f0b5935abc74cc212b6f58e6b79e9c685c9e5e2d165",
-   "size": 63980
+   "path": "data/raw/portwatch_syria_2026-12-23.json",
+   "sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
+   "size": 4525736
   },
   {
    "path": "data/raw/ledger.jsonl",
-   "sha256": "1ce34e04be8e6a915fec966cd43403c8d84e1ef77775b32c0b200399f59c5eb9",
-   "size": 1488
+   "sha256": "69210b5b07a2a1ebf4b5157b9848701f4aa46426ea74497dc9bf3b8afc7b7c1d",
+   "size": 741
+  },
+  {
+   "path": "data/raw/SHA256SUMS.txt",
+   "sha256": "8f3b54886df4da0e518f1e6a3738cdde4d8c3f114c0b8a22333ac9e88f855c2f",
+   "size": 198
   },
   {
    "path": "data/summary.json",
-   "sha256": "dbb0f8bf086b0a62c747366c3a1784c8aa26ffab6fdf2bf4b1885e0f659f3c59",
-   "size": 98968
+   "sha256": "2fb1cd5328b1878b199d1a6b7de7accb73596a722504b133bb445d6daa31a806",
+   "size": 100009
   },
   {
    "path": "index.html",
-   "sha256": "e67e7a83e35ab4661c65cc92af119cff52f331feff505b70ab15bcab5ba48788",
-   "size": 217673
+   "sha256": "81a429f1da57df393ec7808352c9c3e88e3828e44df3a398bf732e365027e55c",
+   "size": 219760
   },
   {
    "path": "site/index.html",
-   "sha256": "e67e7a83e35ab4661c65cc92af119cff52f331feff505b70ab15bcab5ba48788",
-   "size": 217673
+   "sha256": "81a429f1da57df393ec7808352c9c3e88e3828e44df3a398bf732e365027e55c",
+   "size": 219760
   },
   {
-   "path": "data/raw/unctad_lsci_plsci_2026-12-23.json.gz",
-   "sha256": "d7c8840f660e46aeb9908eb06c9069d572826af0ec0f6abff3a8a88aeb32464c",
-   "size": 5464
+   "path": "data/raw/unctad_lsci_plsci_2026-12-23.json",
+   "sha256": "0a7ce0bc0fd587cc0e79253cc2cf6d0ae00e05f82d295c655e91d28d0dd58fab",
+   "size": 19288
   }
  ]
 }

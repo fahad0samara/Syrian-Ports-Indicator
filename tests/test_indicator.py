@@ -1,9 +1,25 @@
+"""Structural tests: they must survive a legitimate data refresh.
+
+Policy (audit 2026-12-23): no assertion may pin a value from today's
+snapshot (latest quarter, index values, yearly totals, coverage %, YoY
+sign, tanker days...), because the weekly refresh runs these tests before
+committing and the first legitimate update would fail the gate and block
+publishing. Assert relationships instead: sums reconcile, math recomputes,
+series are sorted/unique, the site shows the summary's own numbers.
+Synthetic fixtures (shrink guard, validation, freshness) use invented
+values on purpose -- those are not snapshot pins.
+"""
+import contextlib
 import gzip
 import hashlib
 import json
+import math
 import pathlib
+import re
 import sqlite3
 import sys
+import tempfile
+from datetime import date, timedelta
 
 R = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "src"))
@@ -14,24 +30,85 @@ def summary():
     return json.loads((R / "data/summary.json").read_text())
 
 
+def raw_payload(path):
+    """Snapshot payload bytes, independently of build's reader: plain
+    .json as-is, legacy .json.gz decompressed."""
+    data = pathlib.Path(path).read_bytes()
+    return gzip.decompress(data) if str(path).endswith(".gz") else data
+
+
+def make_rows(start, days, portcalls=1):
+    """Synthetic valid rows: every port, same contiguous range, all fields."""
+    rows = []
+    for pid, name in build.PORTS.items():
+        for i in range(days):
+            r = {f: 0 for f in build.NUMERIC_FIELDS}
+            r.update({"portid": pid, "portname": name,
+                      "date": (start + timedelta(days=i)).isoformat(),
+                      "portcalls": portcalls,
+                      "portcalls_container": portcalls,
+                      "import": 10, "export": 5})
+            rows.append(r)
+    return rows
+
+
+@contextlib.contextmanager
+def tmp_root(old_summary=None):
+    """Isolated publish tree with build.ROOT pointed at it."""
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        (root / "data/raw").mkdir(parents=True)
+        (root / "site").mkdir()
+        if old_summary is not None:
+            (root / "data/summary.json").write_text(
+                json.dumps(old_summary, ensure_ascii=False))
+        orig = build.ROOT
+        build.ROOT = root
+        try:
+            yield root
+        finally:
+            build.ROOT = orig
+
+
+def tree_hashes(root):
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+# --- published-data structure -------------------------------------------
+
 def test_db():
+    s = summary()
     c = sqlite3.connect(R / "data/ports.db")
     assert c.execute("pragma integrity_check").fetchone()[0] == "ok"
-    assert c.execute("select count(distinct portid) from daily").fetchone()[0] == 3
-    assert c.execute("select count(*) from daily").fetchone()[0] >= 8000
+    assert c.execute("select count(distinct portid) from daily").fetchone()[0] \
+        == len(build.PORTS)
+    assert c.execute("select count(*) from daily").fetchone()[0] == s["rows"]
     assert c.execute(
-        "select count(*) from daily where portcalls < 0").fetchone()[0] == 0
-    # type breakdown sums to total portcalls
+        "select count(*) from daily where portcalls < 0 or import < 0 "
+        "or export < 0").fetchone()[0] == 0
+    # type breakdown sums to total portcalls, and to the summary total
     total, types = c.execute(
         "select sum(portcalls), sum(portcalls_container+portcalls_dry_bulk"
         "+portcalls_general_cargo+portcalls_roro+portcalls_tanker) "
         "from daily").fetchone()
     assert abs(total - types) < 0.5
+    assert abs(total - s["total_portcalls"]) < 0.5
 
 
-def test_2025_total():
+def test_yearly_totals_are_structurally_consistent():
     s = summary()
-    assert sum(v.get("2025", 0) for v in s["yearly_portcalls"].values()) == 815
+    assert abs(sum(sum(y.values()) for y in s["yearly_portcalls"].values())
+               - s["total_portcalls"]) < 0.5
+    years = sorted({y for v in s["yearly_portcalls"].values() for y in v})
+    assert years[0] == s["date_min"][:4] and years[-1] == s["date_max"][:4]
+    assert [int(y) for y in years] == list(
+        range(int(years[0]), int(years[-1]) + 1))  # no missing year
+    for y in years:
+        coast = sum(v.get(y, 0) for v in s["yearly_portcalls"].values())
+        assert coast >= 0
+        if s["date_min"][:4] < y < s["date_max"][:4]:
+            assert coast > 0  # a complete year with zero calls is breakage
 
 
 def test_monthly_matches_yearly_and_total():
@@ -49,10 +126,14 @@ def test_monthly_matches_yearly_and_total():
 def test_date_contiguity_per_port():
     s = summary()
     months = sorted({r["month"] for r in s["monthly"]})
-    assert months[0] == "2019-01"
+    assert months[0] == s["date_min"][:7]
+    assert months[-1] == s["date_max"][:7]
+    assert s["rows"] % len(build.PORTS) == 0  # uniform range across ports
     for pid in build.PORTS:
-        days = [r for r in s["monthly"] if r["portid"] == pid]
-        assert len(days) == len(months)
+        port_months = [r for r in s["monthly"] if r["portid"] == pid]
+        assert [r["month"] for r in port_months] == months
+        assert sum(r["days"] for r in port_months) == \
+            s["rows"] // len(build.PORTS)
 
 
 def test_manifest_and_check():
@@ -68,26 +149,143 @@ def test_manifest_and_check():
 
 def test_raw_snapshot_fingerprint_and_ledger():
     man = json.loads((R / "data/manifest.json").read_text())
+    # snapshots are plain-text JSON now (pushable as text), never .gz
+    assert man["raw_file"].endswith(".json")
     raw = R / man["raw_file"]
-    payload = gzip.decompress(raw.read_bytes())
+    payload = raw_payload(raw)
     assert hashlib.sha256(payload).hexdigest() == man["raw_sha256"]
+    # plain file: the file bytes are the fingerprinted payload itself
+    assert hashlib.sha256(raw.read_bytes()).hexdigest() == man["raw_sha256"]
     doc = json.loads(payload)
     assert len(doc["rows"]) == man["rows"]
     ledger = [json.loads(x) for x in
               (R / "data/raw/ledger.jsonl").read_text().splitlines() if x]
     assert ledger and ledger[-1]["raw_sha256"] == man["raw_sha256"]
+    # idempotent ledger: no payload is ever recorded twice
+    shas = [e["raw_sha256"] for e in ledger]
+    assert len(shas) == len(set(shas))
+    # SHA256SUMS.txt covers both snapshots and verifies against the files
+    listed = {}
+    for line in (R / "data/raw/SHA256SUMS.txt").read_text().splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            listed[parts[1].lstrip("*")] = parts[0]
+    assert pathlib.Path(man["raw_file"]).name in listed
+    unctad_raw = summary()["unctad"]["raw_file"]
+    assert pathlib.Path(unctad_raw).name in listed
+    for name, sha in listed.items():
+        assert hashlib.sha256(
+            (R / "data/raw" / name).read_bytes()).hexdigest() == sha
 
 
 def test_official_audit_gap_math():
     audit = {a["id"]: a for a in summary()["official_audit"]}
-    h1 = audit["h1_2026_lat_tart"]
-    assert h1["official"] == 945 and h1["ais_visible"] == 590
-    assert h1["coverage_pct"] == 62.4 and h1["gap"] == 355
-    ban = audit["two_years_baniyas"]
-    assert ban["official"] == 381 and ban["coverage_pct"] < 20  # dark activity
-    for a in audit.values():
+    assert set(audit) == {o["id"] for o in build.OFFICIAL}
+    for o in build.OFFICIAL:
+        a = audit[o["id"]]
+        assert a["official"] == o["official"]  # the published reference
+        assert a["ais_visible"] >= 0
         assert abs(a["ais_visible"] + a["gap"] - a["official"]) < 0.5
+        assert a["coverage_pct"] == round(
+            100 * a["ais_visible"] / a["official"], 1)
 
+
+def test_honest_site():
+    h = (R / "site/index.html").read_text()
+    assert "مرئية بـAIS" in h and "بانياس" in h and "IMF, PortWatch" in h
+    assert "تدقيق الفجوة" in h
+    # the site shows the summary's own coverage, whatever it currently is
+    for a in summary()["official_audit"]:
+        assert f"{a['coverage_pct']:.1f}%" in h
+    assert (R / "index.html").read_text() == h
+
+
+def test_workflow_documented_no_secrets():
+    wf = (R / "docs/workflows/weekly-refresh.yml").read_text()
+    assert "cron:" in wf and "workflow_dispatch" in wf
+    assert "secrets." not in wf
+    assert "src/build.py --check" in wf
+
+
+def _assert_quarter_series(series):
+    quarters = [q["quarter"] for q in series]
+    assert quarters == sorted(set(quarters))  # sorted, no duplicates
+    assert all(re.fullmatch(r"\d{4}-Q[1-4]", q) for q in quarters)
+    assert quarters[-1] >= "2020-Q1"  # sanity floor, not a snapshot pin
+    for q in series:
+        assert math.isfinite(q["index"]) and q["index"] > 0
+
+
+def test_unctad_second_witness():
+    s = summary()
+    u = s["unctad"]
+    assert "CC BY 3.0 IGO" in u["attribution"]
+    assert isinstance(u["stale"], bool)  # stale snapshot reuse is legitimate
+    lsci = u["data"]["lsci_syria"]
+    assert len(lsci) >= 80  # same floor fetch_unctad enforces
+    _assert_quarter_series(lsci)
+    for q in lsci:
+        assert q["rank"] is None or q["rank"] >= 1
+        for k in ("yoy_pct", "qoq_pct"):
+            assert q[k] is None or math.isfinite(q[k])
+    plsci = u["data"]["plsci"]
+    assert set(plsci) == {"SYLTK", "SYTTS"}
+    assert len(plsci["SYLTK"]) >= 80
+    for series in plsci.values():
+        assert series
+        _assert_quarter_series(series)
+    assert u["raw_file"].endswith(".json")  # plain text, not .gz
+    raw = R / u["raw_file"]
+    payload = raw_payload(raw)
+    assert hashlib.sha256(payload).hexdigest() == u["raw_sha256"]
+    assert hashlib.sha256(raw.read_bytes()).hexdigest() == u["raw_sha256"]
+    c = sqlite3.connect(R / "data/ports.db")
+    assert c.execute("select count(*) from unctad_lsci_syria").fetchone()[0] \
+        == len(lsci)
+    assert c.execute("select count(*) from unctad_plsci").fetchone()[0] == \
+        sum(len(v) for v in plsci.values())
+
+
+def test_derived_indicators():
+    s = summary()
+    d = s["derived"]
+    assert d["as_of"] == s["date_max"]
+    assert set(d["ports"]) == set(build.PORTS)
+    for v in d["ports"].values():
+        assert v["calls"] >= 0 and v["est_tonnes_total"] >= 0
+        if v["calls"]:
+            shares = v["type_shares_pct"].values()
+            assert all(0 <= x <= 100 for x in shares)
+            assert abs(sum(shares) - 100) < 0.6
+            assert v["est_tonnes_per_call"] is not None
+            assert v["est_tonnes_per_call"] >= 0
+        assert isinstance(v["tanker_call_days_12m"], int)
+        assert v["tanker_call_days_12m"] >= 0
+        # a median gap exists exactly when there are 2+ tanker days
+        assert (v["tanker_median_gap_days_12m"] is None) == \
+            (v["tanker_call_days_12m"] < 2)
+    assert d["coast_13w"]["calls"] == sum(
+        v["calls_13w"] for v in d["ports"].values())
+    assert d["coast_13w"]["prev_year"] == sum(
+        v["calls_13w_prev_year"] for v in d["ports"].values())
+    if d["coast_13w"]["prev_year"]:
+        assert d["coast_13w"]["yoy_pct"] == round(
+            100 * (d["coast_13w"]["calls"]
+                   / d["coast_13w"]["prev_year"] - 1), 1)
+
+
+def test_site_unctad_and_derived_sections():
+    h = (R / "site/index.html").read_text()
+    assert "شاهد ثانٍ مستقل" in h and "CC BY 3.0 IGO" in h
+    assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج IMF" in h
+    u = summary()["unctad"]["data"]
+    # the site shows the summary's own latest values, whatever they are
+    assert f"{u['lsci_syria'][-1]['index']:.1f}" in h
+    assert u["lsci_syria"][-1]["quarter"] in h
+    assert f"{u['plsci']['SYLTK'][-1]['index']:.1f}" in h
+
+
+# --- guards: synthetic fixtures ------------------------------------------
 
 def test_shrink_guard():
     old = {"rows": 8727, "date_max": "2026-12-18", "total_portcalls": 3415}
@@ -99,73 +297,224 @@ def test_shrink_guard():
 
 
 def test_validate_rows_rejects_bad():
-    good = [{"portid": pid, "date": "2026-01-01", "portcalls": 1,
-             "portcalls_container": 1, "portcalls_dry_bulk": 0,
-             "portcalls_general_cargo": 0, "portcalls_roro": 0,
-             "portcalls_tanker": 0} for pid in build.PORTS]
-    assert build.validate_rows(good) == []
-    assert build.validate_rows([])
-    bad = [dict(r) for r in good]
-    bad[0]["portcalls"] = 5  # type sum mismatch
-    assert build.validate_rows(bad)
-    dup = good + [dict(good[0])]
-    assert build.validate_rows(dup)
+    today = date(2026, 1, 10)
+    good = make_rows(date(2026, 1, 1), 3)
+    assert build.validate_rows(good, today=today) == []
+    assert build.validate_rows([], today=today)
+
+    def mutated(fn):
+        rows = [dict(r) for r in good]
+        fn(rows)
+        return build.validate_rows(rows, today=today)
+
+    assert mutated(lambda r: r[0].update(portcalls=5))       # type sum
+    assert build.validate_rows(good + [dict(good[0])], today=today)  # dup
+    # audit holes: negative / NaN / Inf anywhere numeric, missing fields
+    assert mutated(lambda r: r[0].update(**{"import": -999}))
+    assert mutated(lambda r: r[0].update(export=float("nan")))
+    assert mutated(lambda r: [x.update(portcalls=float("nan")) for x in r])
+    assert mutated(lambda r: r[0].update(portcalls=float("inf")))
+    assert mutated(lambda r: r[0].pop("import"))
+    assert mutated(lambda r: r[0].update(**{"import": None}))
+    assert mutated(lambda r: r[0].update(**{"import": "10"}))
+    assert mutated(lambda r: r[0].update(**{"import": True}))
+    # one port lagging a day behind (or starting a day late) is refused
+    lagging = [r for r in good
+               if not (r["portid"] == "port2228"
+                       and r["date"] == "2026-01-03")]
+    problems = build.validate_rows(lagging, today=today)
+    assert any("ranges differ" in p for p in problems), problems
+    late_start = [r for r in good
+                  if not (r["portid"] == "port26"
+                          and r["date"] == "2026-01-01")]
+    assert build.validate_rows(late_start, today=today)
+    # future dates are refused
+    future = make_rows(date(2027, 1, 1), 3)
+    problems = build.validate_rows(future, today=today)
+    assert any("future" in p for p in problems), problems
 
 
-def test_honest_site():
-    h = (R / "site/index.html").read_text()
-    assert "مرئية بـAIS" in h and "بانياس" in h and "IMF, PortWatch" in h
-    assert "تدقيق الفجوة" in h and "62.4%" in h
-    assert "18 كانون الأول" not in h  # no hardcoded stale date
-    assert (R / "index.html").read_text() == h
+def test_freshness_helpers():
+    new = {"rows": 9, "date_min": "2026-01-01", "date_max": "2026-01-03",
+           "total_portcalls": 9}
+    assert build.data_age_days(new, date(2026, 1, 17)) == 14
+    assert build.is_no_advance(new, dict(new))
+    assert not build.is_no_advance(new, None)
+    assert not build.is_no_advance(
+        new, {**new, "date_max": "2026-01-02", "rows": 6})
+    assert not build.is_no_advance(new, {**new, "total_portcalls": 8})
 
 
-def test_workflow_documented_no_secrets():
-    wf = (R / "docs/workflows/weekly-refresh.yml").read_text()
-    assert "cron:" in wf and "workflow_dispatch" in wf
-    assert "secrets." not in wf
-    assert "src/build.py --check" in wf
+def test_publish_no_advance_is_noop_then_stale_refusal():
+    rows = make_rows(date(2024, 12, 30), 370)  # to 2026-01-03; render needs 3 years
+    old = build.summarize(rows, "2026-01-04T00:00:00+00:00", "x")
+    with tmp_root(old) as root:
+        before = tree_hashes(root)
+        # fresh no-advance: explicit no-op, nothing written
+        rc = build.publish(rows, "2026-01-06T00:00:00+00:00",
+                           unctad_live=False)
+        assert rc == 0 and tree_hashes(root) == before
+        # same data, now stale: refused, still nothing written
+        rc = build.publish(rows, "2026-02-01T00:00:00+00:00",
+                           unctad_live=False)
+        assert rc == 3 and tree_hashes(root) == before
+        # threshold is tunable: age 10 refused when max is 7
+        rc = build.publish(rows, "2026-01-13T00:00:00+00:00",
+                           unctad_live=False, max_stale_days=7)
+        assert rc == 3 and tree_hashes(root) == before
+        # --force overrides the freshness refusal
+        rc = build.publish(rows, "2026-02-01T00:00:00+00:00", force=True,
+                           unctad_live=False)
+        assert rc == 0
+        assert (root / "data/raw/ledger.jsonl").exists()
 
 
-def test_unctad_second_witness():
+def test_publish_advanced_but_stale_still_publishes():
+    old_rows = make_rows(date(2024, 12, 30), 370)
+    old = build.summarize(old_rows, "2026-01-04T00:00:00+00:00", "x")
+    new_rows = make_rows(date(2024, 12, 30), 372)  # advanced to 2026-01-05
+    with tmp_root(old) as root:
+        rc = build.publish(new_rows, "2026-02-01T00:00:00+00:00",
+                           unctad_live=False)
+        assert rc == 0  # warned, not refused: newer than published
+        s = json.loads((root / "data/summary.json").read_text())
+        assert s["date_max"] == "2026-01-05"
+        ledger = [json.loads(x) for x in
+                  (root / "data/raw/ledger.jsonl").read_text().splitlines()]
+        assert len(ledger) == 1
+        assert ledger[0]["kind"] == "live-fetch"
+        assert ledger[0]["date_max_age_days"] == 27
+
+
+def test_offline_rebuild_idempotent_and_never_touches_ledger():
+    rows = make_rows(date(2024, 12, 30), 370)
+    stamp = "2026-01-04T00:00:00+00:00"
+    with tmp_root() as root:
+        assert build.publish(rows, stamp, unctad_live=False) == 0
+        ledger = root / "data/raw/ledger.jsonl"
+        assert len(ledger.read_text().splitlines()) == 1
+        before = tree_hashes(root)
+        for _ in range(2):  # offline rebuilds: byte-identical, no append
+            assert build.publish(rows, stamp, unctad_live=False,
+                                 offline=True) == 0
+            assert tree_hashes(root) == before
+        # re-running the same live fetch is a no-advance no-op...
+        assert build.publish(rows, stamp, unctad_live=False) == 0
+        assert tree_hashes(root) == before
+        # ...and even --force cannot double-record the same payload
+        assert build.publish(rows, stamp, force=True,
+                             unctad_live=False) == 0
+        assert len(ledger.read_text().splitlines()) == 1
+
+
+def test_append_ledger_deduplicates_by_sha():
+    with tmp_root() as root:
+        entry = {"fetched_at": "2026-01-04T00:00:00+00:00",
+                 "raw_sha256": "abc", "rows": 9}
+        assert build.append_ledger(entry) is True
+        assert build.append_ledger(dict(entry)) is False
+        assert build.append_ledger({**entry, "raw_sha256": "def"}) is True
+        lines = (root / "data/raw/ledger.jsonl").read_text().splitlines()
+        assert len(lines) == 2
+
+
+def test_plain_text_raw_and_legacy_gz_still_readable():
+    rows = make_rows(date(2024, 12, 30), 370)
+    stamp = "2026-01-04T00:00:00+00:00"
+    with tmp_root() as root:
+        assert build.publish(rows, stamp, unctad_live=False) == 0
+        raws = sorted(p.name for p in
+                      (root / "data/raw").glob("portwatch_syria_*.json*"))
+        assert raws == ["portwatch_syria_2026-01-04.json"]  # plain, no .gz
+        assert build.check() == []
+        plain = root / "data/raw" / raws[0]
+        payload = plain.read_bytes()
+        # legacy twin: same payload gzipped beside the plain file --
+        # the plain .json must win selection, and both must read back
+        legacy = plain.with_name(plain.name + ".gz")
+        legacy.write_bytes(gzip.compress(payload, mtime=0))
+        assert build.latest_raw() == plain
+        assert build.read_raw_payload(legacy) == payload
+        # legacy only (pre-migration tree): still selected and readable,
+        # and an offline rebuild from it rewrites plain text
+        plain.unlink()
+        assert build.latest_raw() == legacy
+        doc = json.loads(build.read_raw_payload(build.latest_raw()))
+        assert build.publish(doc["rows"], doc["fetched_at"],
+                             unctad_live=False, offline=True) == 0
+        assert plain.exists() and not legacy.exists()
+        assert plain.read_bytes() == payload
+        assert build.check() == []
+        # legacy UNCTAD snapshot is readable too
+        udoc = {"fetched_at": stamp, "source": "UNCTADstat",
+                "attribution": build.UNCTAD_ATTRIBUTION,
+                "data": {"lsci_syria": [], "plsci": {}}}
+        (root / "data/raw/unctad_lsci_plsci_2026-01-04.json.gz").write_bytes(
+            gzip.compress(json.dumps(udoc, sort_keys=True).encode(), mtime=0))
+        loaded, name = build.load_unctad_snapshot()
+        assert loaded == udoc and name.endswith(".json.gz")
+
+
+# --- methodology (merged 2026-12-23): like-for-like audit, true median,
+# same-period YoY, partial/small-base marks -------------------------------
+
+def test_baniyas_audit_is_tanker_to_tanker():
+    # Like-for-like: Baniyas official unit is tankers, so the AIS
+    # numerator must equal visible tanker calls, not all vessel types.
     s = summary()
-    u = s["unctad"]
-    assert "CC BY 3.0 IGO" in u["attribution"] and not u["stale"]
-    lsci = u["data"]["lsci_syria"]
-    assert len(lsci) >= 83 and lsci[0]["quarter"] == "2006-Q1"
-    assert lsci[-1]["quarter"] == "2026-Q3"
-    assert abs(lsci[-1]["index"] - 40.1) < 0.2 and lsci[-1]["rank"] == 97
-    assert abs(lsci[-2]["yoy_pct"] - 84.7) < 0.2  # 2026-Q2 headline
-    plsci = u["data"]["plsci"]
-    assert abs(plsci["SYLTK"][-1]["index"] - 91.5) < 0.2
-    assert abs(plsci["SYTTS"][-1]["index"] - 37.7) < 0.2
-    raw = R / u["raw_file"]
-    payload = gzip.decompress(raw.read_bytes())
-    assert hashlib.sha256(payload).hexdigest() == u["raw_sha256"]
-    c = sqlite3.connect(R / "data/ports.db")
-    assert c.execute("select count(*) from unctad_lsci_syria").fetchone()[0] == len(lsci)
-    assert c.execute("select count(*) from unctad_plsci").fetchone()[0] == \
-        sum(len(v) for v in plsci.values())
+    ban = {a["id"]: a for a in s["official_audit"]}["two_years_baniyas"]
+    tanker = sum(r["tanker"] for r in s["monthly"]
+                 if r["portid"] == "port2228" and r["month"] >= "2025-01")
+    all_types = sum(r["portcalls"] for r in s["monthly"]
+                    if r["portid"] == "port2228" and r["month"] >= "2025-01")
+    assert ban["ais_visible_field"] == "tanker"
+    assert abs(ban["ais_visible"] - tanker) < 0.5
+    assert abs(ban["ais_visible_all_types"] - all_types) < 0.5
+    assert abs(ban["coverage_pct"]
+               - round(100 * tanker / ban["official"], 1)) < 0.05
 
+def test_median_gap_even_count_and_yoy_same_period():
+    # Synthetic rows: tanker gaps [2,3,3,4,6,42] -> median 3.5, not 4.
+    from datetime import date, timedelta
+    base = date(2026, 1, 1)
+    tanker_days = [0, 2, 5, 8, 12, 18, 60]
+    rows = []
+    for pid in build.PORTS:
+        for i in range(61):
+            rows.append({
+                "portid": pid, "date": (base + timedelta(days=i)).isoformat(),
+                "portcalls": 1 if pid == "port26" and i in tanker_days else 0,
+                "portcalls_container": 0, "portcalls_dry_bulk": 0,
+                "portcalls_general_cargo": 0, "portcalls_roro": 0,
+                "portcalls_tanker": 1 if pid == "port26" and i in tanker_days else 0,
+                "import": 0, "export": 0})
+    d = build.derived_indicators(rows)
+    assert d["ports"]["port26"]["tanker_median_gap_days_12m"] == 3.5
+    # Same-period YoY on the real summary: recompute from monthly is not
+    # possible at day granularity, so check internal consistency instead
+    # of pinning snapshot numbers.
+    y = summary()["yoy_same_period"]
+    assert y["as_of"] == summary()["date_max"]
+    assert y["prev_cutoff"].startswith(y["prev_year"] + "-")
+    assert y["prev_cutoff"][5:] == y["as_of"][5:]
+    coast = y["coast"]
+    assert coast["latest"] == sum(p["latest"] for p in y["ports"].values())
+    assert coast["prev_same_period"] == sum(
+        p["prev_same_period"] for p in y["ports"].values())
+    assert coast["prev_same_period"] <= coast["prev_full_year"]
+    if coast["prev_same_period"]:
+        assert abs(coast["growth_pct"] - round(
+            100 * (coast["latest"] / coast["prev_same_period"] - 1), 1)) < 0.05
 
-def test_derived_indicators():
-    d = summary()["derived"]
-    assert d["as_of"] == summary()["date_max"]
-    for v in d["ports"].values():
-        assert abs(sum(v["type_shares_pct"].values()) - 100) < 0.6
-        assert v["est_tonnes_per_call"] > 0
-    lat = d["ports"]["port26"]
-    assert lat["type_shares_pct"]["container"] > 40  # container port
-    assert d["coast_13w"]["calls"] == sum(
-        v["calls_13w"] for v in d["ports"].values())
-    assert d["coast_13w"]["yoy_pct"] > 0
-    # Baniyas tankers are AIS-dark: zero visible tanker days is the honest
-    # published value, not an error.
-    assert d["ports"]["port2228"]["tanker_call_days_12m"] == 0
-
-
-def test_site_unctad_and_derived_sections():
+def test_partial_marks_and_small_base_warning_on_site():
+    s = summary()
     h = (R / "site/index.html").read_text()
-    assert "شاهد ثانٍ مستقل" in h and "CC BY 3.0 IGO" in h
-    assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج IMF" in h
-    assert "40.1" in h and "91.5" in h
+    if s["date_max"][5:] != "12-31":  # latest year partial
+        assert f"جزئي حتى" in h and s["date_max"] in h
+        # both tables carry the mark (year row + last month row)
+        assert h.count("جزئي حتى") >= 2
+    ban = s["derived"]["ports"]["port2228"]
+    if ban["calls_13w_prev_year"] < 30:
+        assert "قاعدة صغيرة" in h
+    # growth card must declare the same-period comparison
+    assert "نفس الفترة" in h
