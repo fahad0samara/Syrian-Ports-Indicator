@@ -31,8 +31,11 @@ under their own terms:
   data/raw/ledger.jsonl, and the numbers embedded in index.html /
   site/index.html): Sources: Kpler; UN Global Platform; IMF PortWatch
   (portwatch.imf.org). These are derived aggregates transformed from IMF
-  PortWatch daily data; the raw daily rows are not redistributed in this
-  repository. Reuse is subject to IMF terms
+  PortWatch daily data; the raw daily rows are not redistributed in the
+  current tree of this repository (commits before their removal on
+  2026-12-23 still contain them in git history prior to commit f0fde83,
+  pending a history rewrite/purge, disclosed in README.md;
+  they are not licensed for reuse by this project). Reuse is subject to IMF terms
   (https://www.imf.org/en/about/copyright-and-terms); commercial
   redistribution requires prior permission via copyright@imf.org.
   No CC BY licence is claimed over IMF data, and MIT does not apply to it.
@@ -48,8 +51,9 @@ under their own terms:
 - Map imagery: Sentinel-2 cloudless by EOX IT Services GmbH (Contains
   modified Copernicus Sentinel data 2016), licensed CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Tiles are loaded
-  remotely from EOX by the browser; no imagery is stored in this
-  repository.
+  remotely from EOX by the browser; no imagery is stored in the current
+  tree (pre-removal commits contain embedded Esri tiles in history;
+  see README.md).
 
 - Official aggregate figures quoted for comparison (General Authority for
   Ports and Customs via SANA) are published official statistics, cited

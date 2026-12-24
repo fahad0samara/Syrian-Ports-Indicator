@@ -4,6 +4,7 @@ panels, KPI strip, monthly chart, tables. Arabic RTL, honest AIS naming."""
 import html
 import math
 from collections import defaultdict
+from datetime import date, timedelta
 
 # pid, Arabic, Latin, colour, lat, lon (real port coordinates)
 PORT_META = [
@@ -21,6 +22,76 @@ def _fmt(n):
 
 def _esc(s):
     return html.escape(str(s), quote=True)
+
+
+def _fmt_k(n):
+    """Tonnes/call at honest precision: ~5.3k, never a fake-exact 5,318
+    (monthly values swing 2x; Baniyas is a 1,144t quantum). Exact
+    values stay in summary.json for machines."""
+    if n is None:
+        return "—"
+    return f"≈{n/1000:.1f} ألف"
+
+
+def _q_num(q):
+    y, qq = q.split("-Q")
+    return int(y) * 4 + int(qq)
+
+
+def _pct(new, old):
+    return (100 * (new / old - 1)) if old else None
+
+
+def _concordance_rows(s):
+    """UNCTAD vs AIS container concordance for the latest shared
+    quarter, computed from published derivatives only (monthly
+    container sums + UNCTAD levels). Returns (quarter, rows) where
+    each row: label, index, idx_qoq, idx_yoy, ais, ais_prev_q,
+    ais_prev_y, ais_qoq, ais_yoy. Methodology audit 2026-12-23:
+    annual mostly confirms, quarterly mostly contradicts -- the site
+    must say so with counts, not imply blanket confirmation."""
+    u = s.get("unctad") or {}
+    data = u.get("data") or {}
+    lsci = data.get("lsci_syria") or []
+    plsci = data.get("plsci") or {}
+    if not lsci:
+        return None, []
+    quarter = lsci[-1]["quarter"]
+    qn = _q_num(quarter)
+
+    def months_of(qnum):
+        y, qq = divmod(qnum - 1, 4)
+        return [f"{y}-{m:02d}" for m in range(qq * 3 + 1, qq * 3 + 4)]
+
+    def ais(pids, qnum):
+        ms = set(months_of(qnum))
+        return sum(m.get("container") or 0 for m in s["monthly"]
+                   if m["portid"] in pids and m["month"] in ms)
+
+    def idx_at(series, qnum):
+        for q in series:
+            if _q_num(q["quarter"]) == qnum:
+                return q["index"]
+        return None
+
+    specs = [("سوريا LSCI مقابل حاويات AIS على الساحل", lsci,
+              ["port26", "port2227", "port2228"]),
+             ("اللاذقية PLSCI مقابل حاويات AIS", plsci.get("SYLTK", []),
+              ["port26"]),
+             ("طرطوس PLSCI مقابل حاويات AIS", plsci.get("SYTTS", []),
+              ["port2227"])]
+    rows = []
+    for label, series, pids in specs:
+        cur = idx_at(series, qn)
+        if cur is None:
+            continue
+        a, ap, ay = ais(pids, qn), ais(pids, qn - 1), ais(pids, qn - 4)
+        rows.append({"label": label, "index": cur,
+                     "idx_qoq": _pct(cur, idx_at(series, qn - 1)),
+                     "idx_yoy": _pct(cur, idx_at(series, qn - 4)),
+                     "ais": a, "ais_prev_q": ap, "ais_prev_y": ay,
+                     "ais_qoq": _pct(a, ap), "ais_yoy": _pct(a, ay)})
+    return quarter, rows
 
 
 def _spark(values, colour, w=150, h=42):
@@ -89,7 +160,7 @@ def _map(yearly, latest):
   <span class="ring{dash}" style="width:{d:.0f}px;height:{d:.0f}px;border-color:{colour};background:{colour}22"></span>
   <span class="pin" style="background:{colour}"></span></div>
 <div class="map-label" data-port="{pid}" style="left:{px:.2f}%;top:{py:.2f}%">
-  <b>{ar}</b><span style="color:{colour}">{_fmt(v)}</span><small>نداء {latest}</small></div>""")
+  <b>{ar}</b><span style="color:{colour}">{_fmt(v)}</span><small>نداء مرئي {latest}</small></div>""")
     return f"""<div class="realmap" role="img"
       aria-label="خريطة قمرية Sentinel-2 للساحل السوري ومواقع موانئ اللاذقية وبانياس وطرطوس">
   {''.join(tiles)}
@@ -174,8 +245,22 @@ def _lsci_chart(series, plsci):
                               (plsci.get("SYTTS",[]),"#f0b35e","طرطوس PLSCI")):
         pp=pts(data)
         if not pp: continue
-        line=" ".join(f"{x:.1f},{y:.1f}" for x,y,_,_ in pp)
-        parts.append(f'<polyline points="{line}" fill="none" stroke="{colour}" stroke-width="2.4"/>')
+        # Break the line at missing quarters (Tartous PLSCI has no
+        # 2021-Q3/Q4): joining across a gap claims an observation
+        # that does not exist. One polyline per consecutive run.
+        runs=[[pp[0]]]
+        for prev,cur in zip(pp,pp[1:]):
+            if _q_num(cur[2])==_q_num(prev[2])+1:
+                runs[-1].append(cur)
+            else:
+                runs.append([cur])
+        for run in runs:
+            if len(run)==1:
+                x,y,q,v=run[0]
+                parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.4" fill="{colour}"><title>{label} {q}: {v:.1f}</title></circle>')
+            else:
+                line=" ".join(f"{x:.1f},{y:.1f}" for x,y,_,_ in run)
+                parts.append(f'<polyline class="lsci-seg" points="{line}" fill="none" stroke="{colour}" stroke-width="2.4"/>')
         x,y,q,v=pp[-1]
         parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{colour}"><title>{label} {q}: {v:.1f}</title></circle>')
     return (f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
@@ -187,18 +272,60 @@ def _unctad_section(s):
     u=s.get("unctad")
     if not u: return ""
     lsci=u["data"]["lsci_syria"]; plsci=u["data"]["plsci"]
-    last=lsci[-1]; lat=plsci["SYLTK"][-1]; tar=plsci["SYTTS"][-1]
+    last=lsci[-1]; prev_q=lsci[-2] if len(lsci)>1 else None
+    base_y=next((q for q in lsci if _q_num(q["quarter"])==_q_num(last["quarter"])-4),None)
+    lat=plsci["SYLTK"][-1]; tar=plsci["SYTTS"][-1]
     stale=' <b>تنبيه: آخر سحب حي فشل، تُعرض أحدث لقطة محفوظة.</b>' if u.get("stale") else ""
+    # Missing quarters per series (line breaks), generated not assumed.
+    gap_notes=[]
+    for series,label in ((lsci,"سوريا LSCI"),(plsci.get("SYLTK",[]),"اللاذقية PLSCI"),(plsci.get("SYTTS",[]),"طرطوس PLSCI")):
+        have={_q_num(q["quarter"]) for q in series}
+        if have:
+            missing=[f"{(n-1)//4}-Q{(n-1)%4+1}" for n in range(min(have),max(have)+1) if n not in have]
+            if missing:
+                gap_notes.append(f"{label}: لا بيانات {' و'.join(missing)} — الخط مكسور عند الفجوة")
+    gap_note=(" · ".join(gap_notes)+". ") if gap_notes else ""
+    # Concordance verdict, generated from the published numbers.
+    quarter,crows=_concordance_rows(s)
+    def _sign(x): return 0 if x is None or x==0 else (1 if x>0 else -1)
+    def _verdict(key_idx,key_ais):
+        agree=[r["label"].split(" مقابل")[0] for r in crows
+               if _sign(r[key_idx]) and _sign(r[key_idx])==_sign(r[key_ais])]
+        contra=[r["label"].split(" مقابل")[0] for r in crows
+                if _sign(r[key_idx]) and _sign(r[key_ais]) and _sign(r[key_idx])!=_sign(r[key_ais])]
+        bits=[]
+        if agree: bits.append("يؤكد في "+" و".join(agree))
+        if contra: bits.append("يناقض في "+" و".join(contra))
+        return "، ".join(bits) if bits else "لا حكم"
+    def _pc(x): return f"{x:+.1f}%" if x is not None else "—"
+    conc_rows=""
+    for r in crows:
+        small=' <small class="warn-text">(قاعدة صغيرة)</small>' if min(r["ais_prev_q"],r["ais_prev_y"])<20 else ""
+        conc_rows+=(f'<tr><td>{r["label"]}{small}</td>'
+                    f'<td class="num">{r["index"]:.1f}</td>'
+                    f'<td class="num"><span dir="ltr">{_pc(r["idx_qoq"])}</span></td>'
+                    f'<td class="num"><span dir="ltr">{_pc(r["idx_yoy"])}</span></td>'
+                    f'<td class="num">{_fmt(r["ais"])} (من {_fmt(r["ais_prev_q"])} ربعياً، {_fmt(r["ais_prev_y"])} سنوياً)</td>'
+                    f'<td class="num"><span dir="ltr">{_pc(r["ais_qoq"])}</span></td>'
+                    f'<td class="num"><span dir="ltr">{_pc(r["ais_yoy"])}</span></td></tr>')
+    conc=(f"""<div class="panel tbl-scroll"><table><caption>حكم التوافق {quarter}: UNCTAD مقابل نداءات حاويات AIS (حاويات فقط، ميناء بميناء)</caption>
+      <thead><tr><th>المقارنة</th><th class="num">المؤشر</th><th class="num">المؤشر ربعياً</th><th class="num">المؤشر سنوياً</th><th class="num">حاويات AIS</th><th class="num">AIS ربعياً</th><th class="num">AIS سنوياً</th></tr></thead>
+      <tbody>{conc_rows}</tbody></table>
+    <p class="tbl-note"><b>الحكم {quarter}: سنوياً {_verdict("idx_yoy","ais_yoy")}؛ ربعياً {_verdict("idx_qoq","ais_qoq")}.</b>
+    مؤشرات UNCTAD جداول وسعة خطوط مجدولة وAIS نداءات محققة مرئية — لا أيٌّ منهما شحن فعلي،
+    فالاختلاف الربعي ليس تناقضاً حتمياً لكنه يمنع ادعاء تأكيد شامل. آخر ربع UNCTAD هو {last['quarter']}،
+    متأخر عن بيانات AIS حتى <span dir="ltr">{_esc(s.get('date_max',''))}</span>، فلا تُقارن الأرباع الجزئية الأحدث به.</p></div>""") if crows else ""
+    rank_note=f"ترتيب عالمي {last['rank']}" + (f" (كان {prev_q['rank']} في {prev_q['quarter']})" if prev_q and prev_q.get('rank') else "")
     return f"""<section aria-labelledby="unctad-h">
     <h2 class="sec" id="unctad-h">شاهد ثانٍ مستقل: ربط الحاويات UNCTAD</h2>
-    <p class="sub2">مؤشر LSCI/PLSCI الربعي من جداول خطوط MDS Transmodal عبر UNCTADstat —
-    مصدر مختلف تماماً عن إشارة AIS، فيؤكد الاتجاه أو يناقضه بلا إعادة نشر.
-    حاويات فقط، ومتوسط العالم في ربع 2023 الأول = 100.{stale}</p>
+    <p class="sub2">مؤشرا LSCI (سوريا، مستوى بلد) وPLSCI (ميناء) الربعيان من جداول خطوط MDS Transmodal عبر UNCTADstat —
+    مصدر مختلف تماماً عن إشارة AIS، فيؤكد الاتجاه أو يناقضه بلا إعادة نشر، وحكمه الصريح في الجدول أدناه.
+    حاويات فقط؛ مستويات LSCI وPLSCI لا تُقارن مباشرة بين بلد وميناء.{stale}</p>
     <div class="kpis">
       <div class="kpi hot"><div class="n">{last['index']:.1f}</div>
-        <div class="l">LSCI سوريا — {last['quarter']} · ترتيب عالمي {last['rank']}</div></div>
+        <div class="l">LSCI سوريا — {last['quarter']} · {rank_note}</div></div>
       <div class="kpi"><div class="n" dir="ltr">{last['yoy_pct']:+.1f}%</div>
-        <div class="l">تغيّر سنوي في LSCI سوريا</div></div>
+        <div class="l">تغيّر سنوي في LSCI سوريا{f" (من {base_y['index']:.1f} في {base_y['quarter']})" if base_y else ""} · ربعياً <span dir="ltr">{last['qoq_pct']:+.1f}%</span>{f" (من {prev_q['index']:.1f})" if prev_q else ""}</div></div>
       <div class="kpi"><div class="n">{lat['index']:.1f}</div>
         <div class="l">PLSCI اللاذقية — {lat['quarter']}</div></div>
       <div class="kpi"><div class="n">{tar['index']:.1f}</div>
@@ -209,8 +336,35 @@ def _unctad_section(s):
       <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38bdf8"></span> اللاذقية PLSCI</span>
       <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b35e"></span> طرطوس PLSCI</span>
     </div>{_lsci_chart(lsci,plsci)}
-    <p class="tbl-note">{_esc(u['attribution'])} <a href="https://unctadstat.unctad.org/EN/About.html" target="_blank" rel="noopener">United Nations Trade and Development Data Hub</a> · <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">نص ترخيص CC BY 3.0 IGO</a> · سُحب <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(u['raw_sha256'][:16])}…</span></p></div>
+    <p class="tbl-note">{gap_note}المصدر: مركز بيانات <span dir="ltr">United Nations Trade and Development Data Hub</span>
+    (<span dir="ltr">UNCTADstat US.LSCI / US.PLSCI</span>، بناءً على بيانات <span dir="ltr">MDS Transmodal</span>)،
+    بترخيص <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>؛
+    القيم المعروضة مشتقة/محوّلة من السلسلة المصدر. · <a href="https://unctadstat.unctad.org/EN/About.html" target="_blank" rel="noopener">United Nations Trade and Development Data Hub</a>
+    · سُحب <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(u['raw_sha256'][:16])}…</span></p></div>
+    {conc}
   </section>"""
+
+
+def _tonnes_cell(s, pid, v):
+    """≈k tonnes/call with import/export split. Split from derived
+    fields when present, else recomputed from published monthly."""
+    total = v.get("est_tonnes_per_call")
+    if not total:
+        return "—"
+    imp, exp = v.get("est_import_tonnes_per_call"), v.get("est_export_tonnes_per_call")
+    if imp is None or exp is None:
+        year = v.get("year") or s["date_max"][:4]
+        ms = [m for m in s["monthly"] if m["portid"] == pid
+              and m["month"].startswith(year)]
+        calls = sum(m["portcalls"] or 0 for m in ms)
+        if calls:
+            imp = sum(m.get("import_est") or 0 for m in ms) / calls
+            exp = sum(m.get("export_est") or 0 for m in ms) / calls
+    cell = f"{_fmt_k(total)} طن/نداء"
+    if imp is not None and exp is not None:
+        cell += (f'<br><small>استيراد {_fmt_k(imp)} + '
+                 f'تصدير {_fmt_k(exp)}</small>')
+    return cell
 
 
 def _derived_section(s):
@@ -234,8 +388,9 @@ def _derived_section(s):
             warn += ('<br><small class="warn-text">⚠ الناقلات الرسمية '
                      'غير مرئية أصلاً في AIS؛ حصة النوع والطن/نداء '
                      'يصفان البقايا المرئية لا الميناء</small>')
-        yoy = (f'≈{v["calls_13w_yoy_pct"]:+.0f}%' if small
-               else f'{v["calls_13w_yoy_pct"]:+.1f}%')
+        # Integer percent for all ports: one call is 0.7-1.0 points,
+        # so a tenth of a point is false precision (counts stay shown).
+        yoy = f'≈{v["calls_13w_yoy_pct"]:+.0f}%' 
         median = v.get("tanker_median_gap_days_12m")
         longest = v.get("tanker_longest_closed_gap_days_12m")
         last_tanker = v.get("tanker_last_visible_date")
@@ -251,6 +406,12 @@ def _derived_section(s):
                             f'(فجوة مفتوحة {since} يوماً)')
         else:
             tanker_cell += '<br>لا ناقلة مرئية في كامل السلسلة'
+            _ban = next((x for x in s.get("official_audit", [])
+                         if x.get("ais_visible_field") == "tanker"), None)
+            if pid == "port2228" and _ban:
+                tanker_cell += (f'<br><small class="warn-text">مقابل '
+                                f'{_fmt(_ban["official"])} ناقلة رسمية في '
+                                f'فترة المقارنة — غياب إشارة، لا غياب إمداد</small>')
         if median:
             tanker_cell += (f'<br><small>وسيط فجوة مغلقة '
                             f'{"%g" % median} يوم'
@@ -259,23 +420,40 @@ def _derived_section(s):
         rows+=(f'<tr><td><span class="pr-dot" style="display:inline-block;background:{colour}"></span> {ar}{warn}</td>'
                f'<td class="num">{_fmt(v["calls"])}</td>'
                f'<td>{TYPE_AR[top]} {sh[top]:.0f}%</td>'
-               f'<td class="num">{_fmt(v["est_tonnes_per_call"]) if v["est_tonnes_per_call"] else "—"}</td>'
+               f'<td class="num">{_tonnes_cell(s, pid, v)}</td>'
                f'<td class="num">{_fmt(v["calls_13w"])} مقابل {_fmt(v["calls_13w_prev_year"])}'
                f' (<span dir="ltr">{yoy}</span>){" قاعدة صغيرة" if small else ""}</td>'
                f'<td class="num">{tanker_cell}</td></tr>')
     c=d["coast_13w"]
+    # 13-week window dates: from derived when published, else computed
+    # from as_of (end-90..end vs shifted exactly 364 days = 52 weeks).
+    _end=date.fromisoformat(d["as_of"])
+    w_start=c.get("start") or (_end-timedelta(days=90)).isoformat()
+    w_end=c.get("end") or d["as_of"]
+    w_prev_start=c.get("prev_start") or (_end-timedelta(days=90+364)).isoformat()
+    w_prev_end=c.get("prev_end") or (_end-timedelta(days=364)).isoformat()
+    # Baniyas tonne quantum, verified from published monthly, not assumed.
+    _ban_vals=[(m.get("import_est") or 0)+(m.get("export_est") or 0)
+               for m in s["monthly"] if m["portid"]=="port2228"
+               and m["month"]>="2025-01"]
+    _ban_vals=[x for x in _ban_vals if x]
+    quantum_note=(" قيم بانياس الشهرية مضاعفات تامة لكمّ تقريبي قدره 1,144 طناً، فدقّتها أخشن من غيرها."
+                  if _ban_vals and all(abs(x/1144-round(x/1144))<1e-9 for x in _ban_vals) else "")
     return f"""<section aria-labelledby="derived-h">
     <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
     <p class="sub2">حصة الأنواع من المرئي والطن لكل نداء لسنة {d['ports']['port26']['year']} حتى <span dir="ltr">{_esc(d['as_of'])}</span> (سنة جزئية)،
-    ومقارنة آخر 13 أسبوعاً بنفس الفترة قبل سنة، وإيقاع رصد أيام نداء الناقلات آخر 12 شهراً.
+    ومقارنة آخر 13 أسبوعاً بالفترة نفسها قبل 52 أسبوعاً، وإيقاع رصد أيام نداء الناقلات آخر 12 شهراً.
     الأطنان <b>تقديرية بنموذج IMF من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة،
     وتختلف بتركيب أنواع السفن بين الموانئ.</p>
     <div class="panel tbl-scroll"><table><caption>مؤشرات مشتقة لكل ميناء — حتى <span dir="ltr">{_esc(d['as_of'])}</span></caption>
       <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة من المرئي</th>
-      <th class="num">طن تقديري (استيراد+تصدير)/نداء</th><th class="num">13 أسبوعاً مقابل قبل سنة</th>
+      <th class="num">طن تقديري (استيراد+تصدير)/نداء</th><th class="num">13 أسبوعاً مقابل قبل 52 أسبوعاً</th>
       <th class="num">إيقاع رصد الناقلات (مرئي بـAIS)</th></tr></thead><tbody>{rows}</tbody></table>
-    <p class="tbl-note">الساحل كله آخر 13 أسبوعاً: {_fmt(c['calls'])} نداء مقابل {_fmt(c['prev_year'])}
-    قبل سنة (<span dir="ltr">{c['yoy_pct']:+.1f}%</span>) — نمو المرئي قد يعكس تغيّر تغطية AIS لا الحركة وحدها.
+    <p class="tbl-note">نافذة 13 أسبوعاً: <span dir="ltr">{w_start}..{w_end}</span> مقابل
+    <span dir="ltr">{w_prev_start}..{w_prev_end}</span> (91 يوماً لكلتيهما، إزاحة 52 أسبوعاً بالضبط لا سنة تقويمية).
+    الساحل كله: {_fmt(c['calls'])} نداء مقابل {_fmt(c['prev_year'])}
+    (<span dir="ltr">≈{c['yoy_pct']:+.0f}%</span>) — نمو المرئي قد يعكس تغيّر تغطية AIS لا الحركة وحدها.
+    الطن/نداء مقرّب إلى عُشر ألف لأن القيم الشهرية تتأرجح ضعفاً؛ العدد الدقيق في summary.json للآلة.{quantum_note}
     إيقاع رصد الناقلات ليس مقياساً للإمداد: وسيط الفجوات المغلقة وحده يخفي الفجوة المفتوحة
     منذ آخر ناقلة مرئية، لذلك تُعرض معاً دائماً؛ وبانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
   </section>"""
@@ -442,7 +620,7 @@ def render_site(s):
             delta = (v - pv) / pv * 100 if pv else 0
             delta_label = f'مقابل {prev} ({_fmt(pv)})'
         series = [yearly[ar].get(y, 0) for y in years]
-        status = ('<span class="pr-status warn">تغطية ناقصة</span>' if pid == "port2228"
+        status = ('<span class="pr-status warn">ناقلات غير مرئية</span>' if pid == "port2228"
                   else '<span class="pr-status">مرصود</span>')
         rows.append(f"""<button type="button" class="port-row" data-select="{pid}"
   aria-pressed="{str(i == 0).lower()}">
@@ -452,7 +630,7 @@ def render_site(s):
   <span class="pr-unit">نداء مرئي في {latest} حتى الآن</span>
   <span class="pr-delta" style="color:{colour}"><span dir="ltr">{delta:+.0f}%</span> <span>{delta_label}</span></span>
   {_spark(series, colour)}<span class="spark-years"><span>{years[0]}</span><span>{latest}</span></span>
-  <span class="pr-meta">أكثر الأنواع رصداً: <b>{dom[pid][0]}</b> — {_fmt(dom[pid][1])} نداء</span>
+  <span class="pr-meta">{'⚠ من البقايا المرئية فقط (الناقلات الرسمية غير مرئية) — ' if pid == 'port2228' else ''}أكثر الأنواع رصداً: <b>{dom[pid][0]}</b> — {_fmt(dom[pid][1])} نداء مرئي</span>
 </button>""")
 
     details = []
@@ -471,13 +649,14 @@ def render_site(s):
         details.append(f"""<div class="detail" data-detail="{pid}"{' hidden' if i else ''}>
   <h2>{ar} <span class="pr-latin">{latin}</span></h2>
   <p class="sub">تفصيل {latest} — اضغط ميناءً في القائمة للتبديل</p>
-  <div class="detail-row"><span class="k">نداءات {latest}{partial_year_mark}</span><span class="v">{_fmt(yearly[ar].get(latest,0))}</span></div>
-  <div class="detail-row"><span class="k">حصته من الساحل</span><span class="v">{share:.1f}%</span></div>
+  <div class="detail-row"><span class="k">نداءات مرئية {latest}{partial_year_mark}</span><span class="v">{_fmt(yearly[ar].get(latest,0))}</span></div>
+  <div class="detail-row"><span class="k">حصته من المرئي على الساحل</span><span class="v">{share:.1f}%</span></div>
   <div class="detail-row"><span class="k">آخر شهر ({last_month}){partial_month_mark}</span><span class="v">{_fmt(pivot[last_month].get(pid,0))} نداء</span></div>
-  <div class="detail-row"><span class="k">نداءات {prev} (سنة كاملة)</span><span class="v">{_fmt(yearly[ar].get(prev,0))}</span></div>
-  <p class="tbl-note">حصص الموانئ من الساحل مقرّبة إلى عُشر نقطة مئوية؛
-  قد لا يجمع مجموعها 100% تماماً بسبب التقريب.</p>
-  <div class="types"><p class="sub">حسب نوع السفينة — {latest}</p>{bars}</div>
+  <div class="detail-row"><span class="k">نداءات مرئية {prev} (سنة كاملة)</span><span class="v">{_fmt(yearly[ar].get(prev,0))}</span></div>
+  <p class="tbl-note">الحصة من مجموع المرئي بـAIS على الساحل، لا من الحركة الفعلية؛
+  مقرّبة إلى عُشر نقطة مئوية وقد لا يجمع مجموعها 100% تماماً بسبب التقريب.
+  {'⚠ بانياس: الناقلات الرسمية غير مرئية في AIS (0 من 381 في تدقيق الفجوة)، فالنوع والحصة يصفان البقايا المرئية لا الميناء.' if pid == 'port2228' else ''}</p>
+  <div class="types"><p class="sub">حسب نوع السفينة المرئية — {latest}</p>{bars}</div>
 </div>""")
 
     yrows = "".join(
@@ -551,13 +730,13 @@ def render_site(s):
 
   <div class="kpis">
     <div class="kpi hot"><div class="n">{_fmt(totals[latest])}</div>
-      <div class="l">نداء في {latest} حتى <span dir="ltr">{_esc(s['date_max'])}</span></div></div>
+      <div class="l">نداء مرئي في {latest} حتى <span dir="ltr">{_esc(s['date_max'])}</span></div></div>
     <div class="kpi"><div class="n" dir="ltr">{growth:+.1f}%</div>
       <div class="l">{growth_label}</div></div>
     <div class="kpi"><div class="n">{_fmt(totals[years[-3]])}</div>
-      <div class="l">نداء في {years[-3]} (سنة كاملة)</div></div>
+      <div class="l">نداء مرئي في {years[-3]} (سنة كاملة)</div></div>
     <div class="kpi"><div class="n">{_fmt(s['rows'])}</div>
-      <div class="l">صف يومي منذ {years[0]}</div></div>
+      <div class="l">صف يومي في المصدر منذ {years[0]} — يُنشر مجمّعاً فقط</div></div>
   </div>
 
   <div class="console">
@@ -565,7 +744,7 @@ def render_site(s):
       <h2>الموانئ</h2><p class="sub">اختر ميناءً لتفصيله على الخريطة واللوحة</p>
       {''.join(rows)}
     </aside>
-    <div class="panel map-panel"><div class="map-head"><h2>الساحل السوري</h2><span>رصد AIS فضائي</span></div>{_map(yearly, latest)}<div class="map-foot"><span>مساحة الحلقة تقارب نسبة نداءات {latest} (حد أدنى للرؤية)؛ الرقم في البطاقة هو المرجع</span><span>بانياس: حلقة متقطعة = تغطية ناقصة</span></div></div>
+    <div class="panel map-panel"><div class="map-head"><h2>الساحل السوري</h2><span>رصد AIS فضائي</span></div>{_map(yearly, latest)}<div class="map-foot"><span>مساحة الحلقة تقارب نسبة النداءات المرئية {latest} (حد أدنى للرؤية)؛ الرقم في البطاقة هو المرجع</span><span>بانياس: حلقة متقطعة = ناقلات غير مرئية، تغطية شديدة النقص</span></div></div>
     <aside class="panel" aria-label="تفصيل الميناء المختار">{''.join(details)}</aside>
   </div>
 
@@ -598,7 +777,7 @@ def render_site(s):
     <p class="sub2">حدود القياس جزء من الرقم، لا هامش عليه.</p>
     <div class="method">
       <div class="panel"><h3>ما يقيسه</h3><ul>
-        <li><b>نداءات مرئية بـAIS</b> لكل ميناء وكل نوع سفينة، يومياً منذ {years[0]}.</li>
+        <li><b>نداءات مرئية بـAIS</b> لكل ميناء وكل نوع سفينة؛ المصدر يومي منذ {years[0]} ويُنشر هنا مجمّعاً شهرياً/سنوياً ومشتقات، لا صفوفاً يومية خاماً.</li>
         <li><b>اتجاه الحركة المرصودة</b> عبر الزمن، بسلسلة مستقلة لكل ميناء.</li>
         <li>حجوم استيراد/تصدير <b>تقديرية بنموذج IMF</b> — لا حمولة فعلية.</li>
       </ul></div>
@@ -618,7 +797,7 @@ def render_site(s):
 
 <footer><div class="wrap">
   <span dir="ltr">Sources: Kpler; UN Global Platform; <a href="https://portwatch.imf.org" target="_blank" rel="noopener">IMF PortWatch (portwatch.imf.org)</a></span>
-  <span>بيانات مجمّعة محوّلة إلى مؤشر مرئي بـAIS (تجميع شهري/سنوي ومشتقات)؛ الخام اليومي لا يُعاد نشره هنا. إعادة الاستخدام بشروط <a href="https://www.imf.org/en/about/copyright-and-terms" target="_blank" rel="noopener">IMF</a>، والتجاري بإذن مسبق عبر <span dir="ltr">copyright@imf.org</span>.</span>
+  <span>بيانات مجمّعة محوّلة إلى مؤشر مرئي بـAIS (تجميع شهري/سنوي ومشتقات)؛ الخام اليومي لا يُعاد نشره في الشجرة الحالية (مشتقات فقط)؛ التزامات ما قبل إزالته في 2026-12-23 ما زالت تحمله في تاريخ git مع بلاطات Esri مضمّنة قديمة، وبقاؤهما موثق في README ولا يُعاد استخدامهما. إعادة الاستخدام بشروط <a href="https://www.imf.org/en/about/copyright-and-terms" target="_blank" rel="noopener">IMF</a>، والتجاري بإذن مسبق عبر <span dir="ltr">copyright@imf.org</span>.</span>
   <span dir="ltr">Source: United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI) — <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>.</span>
   <span dir="ltr">Imagery: Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0.</span>
   <span class="spacer"></span>

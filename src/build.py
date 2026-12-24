@@ -5,8 +5,10 @@ Licensing conditions (audits 2026-12-23): only aggregated derivatives
 (monthly/yearly/derived indicators) are published, with the full
 PortWatch attribution "Sources: Kpler; UN Global Platform; IMF
 PortWatch (portwatch.imf.org)" and a transformation statement. The raw
-daily PortWatch rows are a local working copy only -- gitignored,
-never committed, pushed, or redistributed -- because IMF terms do not
+daily PortWatch rows are a local working copy only -- gitignored and
+no longer committed, pushed, or redistributed (a 2026-12-23 snapshot
+remains in pre-f0fde83 git history pending a rewrite/purge; see
+README) -- because IMF terms do not
 clearly permit systematic republication of the raw daily series.
 Reuse is under IMF terms; commercial redistribution needs permission
 (copyright@imf.org). Honest "AIS-visible" naming, Baniyas
@@ -105,11 +107,14 @@ PORTWATCH_SOURCE_URL = "https://portwatch.imf.org"
 IMF_TERMS_URL = "https://www.imf.org/en/about/copyright-and-terms"
 PORTWATCH_LICENSE_NOTE = (
     "Derived aggregates transformed from IMF PortWatch daily data "
-    "(monthly/yearly aggregation and derived indicators); the raw "
-    "daily rows are not redistributed here. Reuse is subject to IMF "
-    "terms (" + IMF_TERMS_URL + "); commercial redistribution "
-    "requires prior permission via copyright@imf.org. No CC BY "
-    "licence is claimed over IMF data.")
+    "(monthly/yearly aggregation and derived indicators). The current "
+    "tree of this repository publishes derivatives only; however, an "
+    "earlier raw daily snapshot (2026-12-23) remains in the git "
+    "history prior to commit f0fde83 and has not yet been purged by "
+    "a history rewrite. Reuse is subject to IMF terms ("
+    + IMF_TERMS_URL + "); commercial redistribution requires prior "
+    "permission via copyright@imf.org. No CC BY licence is claimed "
+    "over IMF data.")
 
 # Official aggregates published by the General Authority for Ports and
 # Customs via SANA (periodic totals, no API). Reference check only.
@@ -268,7 +273,9 @@ def summarize(rows, stamp, sha, unctad=None):
                "license": PORTWATCH_LICENSE_NOTE,
                "source_url": PORTWATCH_SOURCE_URL,
                "terms_url": IMF_TERMS_URL,
-               "raw_redistributed": False,
+               "raw_redistributed_in_current_tree": False,
+               "raw_present_in_git_history": True,
+               "rows_fingerprint": rows_fingerprint(rows),
                "fetched_at": stamp, "raw_sha256": sha, "rows": len(rows),
                "date_min": dates[0], "date_max": dates[-1],
                "total_portcalls": sum(r.get("portcalls") or 0 for r in rows),
@@ -370,6 +377,8 @@ def derived_indicators(rows):
         shares = {TYPE_KEYS[f]: (round(100 * sum(r.get(f) or 0 for r in yr) / calls, 1)
                                  if calls else None) for f in TYPE_FIELDS}
         tonnes = sum((r.get("import") or 0) + (r.get("export") or 0) for r in yr)
+        imp_tonnes = sum(r.get("import") or 0 for r in yr)
+        exp_tonnes = sum(r.get("export") or 0 for r in yr)
         def window(a, b):
             return sum(r.get("portcalls") or 0 for r in prows
                        if a <= date.fromisoformat(norm_date(r["date"])) <= b)
@@ -398,8 +407,16 @@ def derived_indicators(rows):
             "name": PORTS[pid], "year": latest_year, "calls": calls,
             "type_shares_pct": shares,
             "est_tonnes_per_call": round(tonnes / calls) if calls else None,
+            "est_import_tonnes_per_call": (round(imp_tonnes / calls)
+                                           if calls else None),
+            "est_export_tonnes_per_call": (round(exp_tonnes / calls)
+                                           if calls else None),
             "est_tonnes_total": round(tonnes),
             "calls_13w": cur13, "calls_13w_prev_year": prev13,
+            "calls_13w_start": (end - timedelta(days=90)).isoformat(),
+            "calls_13w_end": end.isoformat(),
+            "calls_13w_prev_start": (end - timedelta(days=90 + 364)).isoformat(),
+            "calls_13w_prev_end": (end - timedelta(days=364)).isoformat(),
             "calls_13w_yoy_pct": (round(100 * (cur13 / prev13 - 1), 1)
                                   if prev13 else None),
             "tanker_call_days_12m": len(recent_tanker),
@@ -413,6 +430,10 @@ def derived_indicators(rows):
     tot_cur = sum(v["calls_13w"] for v in out["ports"].values())
     tot_prev = sum(v["calls_13w_prev_year"] for v in out["ports"].values())
     out["coast_13w"] = {"calls": tot_cur, "prev_year": tot_prev,
+                        "start": (end - timedelta(days=90)).isoformat(),
+                        "end": end.isoformat(),
+                        "prev_start": (end - timedelta(days=90 + 364)).isoformat(),
+                        "prev_end": (end - timedelta(days=364)).isoformat(),
                         "yoy_pct": round(100 * (tot_cur / tot_prev - 1), 1)
                         if tot_prev else None}
     return out
@@ -555,16 +576,19 @@ def append_ledger(entry):
     return True
 
 
-def _db_meta(con, stamp, sha):
+def _db_meta(con, stamp, sha, fingerprint=None):
     con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-    con.executemany("INSERT INTO meta VALUES (?,?)",
-                    [("fetched_at", stamp), ("raw_sha256", sha),
-                     ("source", "IMF PortWatch"),
-                     ("attribution", PORTWATCH_ATTRIBUTION),
-                     ("license", PORTWATCH_LICENSE_NOTE),
-                     ("source_url", PORTWATCH_SOURCE_URL),
-                     ("terms_url", IMF_TERMS_URL),
-                     ("raw_redistributed", "false")])
+    meta = [("fetched_at", stamp), ("raw_sha256", sha),
+            ("source", "IMF PortWatch"),
+            ("attribution", PORTWATCH_ATTRIBUTION),
+            ("license", PORTWATCH_LICENSE_NOTE),
+            ("source_url", PORTWATCH_SOURCE_URL),
+            ("terms_url", IMF_TERMS_URL),
+            ("raw_redistributed_in_current_tree", "false"),
+            ("raw_present_in_git_history", "true")]
+    if fingerprint:
+        meta.append(("rows_fingerprint", fingerprint))
+    con.executemany("INSERT INTO meta VALUES (?,?)", meta)
 
 
 def _db_monthly_and_unctad(con, monthly, unctad):
@@ -629,7 +653,7 @@ def write_db(rows, stamp, sha, unctad=None):
         SUM(portcalls_general_cargo) general_cargo, SUM(portcalls_roro) roro,
         SUM(import) import_est, SUM(export) export_est
         FROM daily GROUP BY portid, month""")
-    _db_meta(con, stamp, sha)
+    _db_meta(con, stamp, sha, rows_fingerprint(rows))
     _db_monthly_and_unctad(con, monthly_aggregates(rows), unctad)
     _finish_db(con, tmp)
 
@@ -640,7 +664,8 @@ def write_db_from_summary(summary):
     if tmp.exists():
         tmp.unlink()
     con = sqlite3.connect(tmp)
-    _db_meta(con, summary["fetched_at"], summary["raw_sha256"])
+    _db_meta(con, summary["fetched_at"], summary["raw_sha256"],
+             summary.get("rows_fingerprint"))
     _db_monthly_and_unctad(con, summary["monthly"], summary.get("unctad"))
     _finish_db(con, tmp)
 
@@ -651,8 +676,10 @@ def sha256_file(p):
 
 def write_manifest(summary, raw_name, unctad_raw_name=None):
     """Manifest of PUBLISHED files. The IMF raw daily snapshot is
-    deliberately absent: it is a local working copy (gitignored) and
-    is not redistributed. Its fingerprint stays as provenance."""
+    deliberately absent from the current tree: it is a local working
+    copy (gitignored); a 2026-12-23 snapshot remains in pre-f0fde83
+    git history pending a rewrite/purge. Fingerprints stay as
+    provenance."""
     files = []
     rels = ["data/raw/ledger.jsonl", "data/raw/SHA256SUMS.txt",
             "data/summary.json", "index.html", "site/index.html"]
@@ -669,7 +696,9 @@ def write_manifest(summary, raw_name, unctad_raw_name=None):
                 "license": PORTWATCH_LICENSE_NOTE,
                 "source_url": PORTWATCH_SOURCE_URL,
                 "terms_url": IMF_TERMS_URL,
-                "raw_redistributed": False,
+                "raw_redistributed_in_current_tree": False,
+                "raw_present_in_git_history": True,
+                "rows_fingerprint": summary.get("rows_fingerprint"),
                 "rows": summary["rows"], "date_min": summary["date_min"],
                 "date_max": summary["date_max"],
                 "total_portcalls": summary["total_portcalls"],
@@ -702,8 +731,14 @@ def check():
     if manifest.get("attribution") != PORTWATCH_ATTRIBUTION:
         problems.append("manifest attribution is not the full "
                         "Kpler/UN Global Platform/IMF PortWatch string")
-    if manifest.get("raw_redistributed") is not False:
-        problems.append("manifest raw_redistributed is not false")
+    if manifest.get("raw_redistributed_in_current_tree") is not False:
+        problems.append("manifest raw_redistributed_in_current_tree "
+                        "is not false")
+    if manifest.get("raw_present_in_git_history") is not True:
+        problems.append("manifest must disclose raw_present_in_git_history")
+    if manifest.get("license") != PORTWATCH_LICENSE_NOTE:
+        problems.append("manifest license note is not the current "
+                        "honest-history wording")
     raw_name = manifest.get("raw_snapshot_local_only")
     if raw_name:
         raw = ROOT / "data/raw" / raw_name
@@ -714,8 +749,14 @@ def check():
     if summary.get("attribution") != PORTWATCH_ATTRIBUTION:
         problems.append("summary attribution is not the full "
                         "Kpler/UN Global Platform/IMF PortWatch string")
-    if summary.get("raw_redistributed") is not False:
-        problems.append("summary raw_redistributed is not false")
+    if summary.get("raw_redistributed_in_current_tree") is not False:
+        problems.append("summary raw_redistributed_in_current_tree "
+                        "is not false")
+    if summary.get("raw_present_in_git_history") is not True:
+        problems.append("summary must disclose raw_present_in_git_history")
+    if summary.get("license") != PORTWATCH_LICENSE_NOTE:
+        problems.append("summary license note is not the current "
+                        "honest-history wording")
     if summary["rows"] != manifest["rows"] or \
             summary["date_max"] != manifest["date_max"]:
         problems.append("summary/manifest counts disagree")
@@ -762,6 +803,15 @@ def check():
             problems.append("ledger.jsonl is empty")
         elif entries[-1].get("raw_sha256") != manifest["raw_sha256"]:
             problems.append("ledger last entry != manifest raw_sha256")
+        # rows_fingerprint: absent everywhere is the pre-2026-12-24
+        # published state (cannot be invented retroactively without
+        # the rows); wherever present, all copies must agree.
+        fps = {x for x in (manifest.get("rows_fingerprint"),
+                           summary.get("rows_fingerprint"),
+                           entries[-1].get("rows_fingerprint")) if x}
+        if len(fps) > 1:
+            problems.append("rows_fingerprint disagrees across "
+                            "manifest/summary/ledger")
     db = ROOT / "data/ports.db"
     if db.exists():
         con = sqlite3.connect(db)
@@ -866,7 +916,12 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
             not old or not old.get("unctad")
             or old["unctad"].get("data") != unctad["data"])
         no_advance = is_no_advance(summary, old) and not unctad_changed
-        if no_advance:
+        if no_advance and old and old.get("rows_fingerprint"):
+            # Published fingerprint: works in a clean checkout with no
+            # local raw, so a same-total historical revision still
+            # publishes instead of being swallowed as a no-op.
+            no_advance = old["rows_fingerprint"] == rows_fingerprint(rows)
+        elif no_advance:
             # Confirm with the rows themselves when the previous raw
             # snapshot is readable, so a same-total historical revision
             # still publishes.
@@ -939,7 +994,9 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         # Offline rebuilds are not fetches and never touch the ledger.
         append_ledger({"fetched_at": stamp, "kind": "live-fetch",
                        "force": bool(force), "raw_file": raw_name,
-                       "raw_redistributed": False,
+                       "raw_redistributed_in_current_tree": False,
+                       "raw_present_in_git_history": True,
+                       "rows_fingerprint": summary["rows_fingerprint"],
                        "raw_sha256": sha, "rows": summary["rows"],
                        "date_max": summary["date_max"],
                        "date_max_age_days": age,
@@ -964,13 +1021,17 @@ def rebuild_from_summary():
     summary = json.loads(summary_path.read_text())
     # Migrate attribution fields in place (key order of an already
     # migrated summary is preserved, keeping rebuilds byte-identical).
+    summary.pop("raw_redistributed", None)  # unscoped claim, retired
     for key, value in (("attribution", PORTWATCH_ATTRIBUTION),
                        ("license", PORTWATCH_LICENSE_NOTE),
                        ("source_url", PORTWATCH_SOURCE_URL),
                        ("terms_url", IMF_TERMS_URL),
-                       ("raw_redistributed", False)):
+                       ("raw_redistributed_in_current_tree", False),
+                       ("raw_present_in_git_history", True)):
         if summary.get(key) != value:
             summary[key] = value
+    # rows_fingerprint is preserved when present, never invented here:
+    # computing it needs the raw rows this path exists to avoid.
     unctad_raw_name = None
     unctad = summary.get("unctad")
     if unctad:
@@ -1029,7 +1090,8 @@ def main(argv=None):
             print("CHECK FAILED:\n- " + "\n- ".join(problems), file=sys.stderr)
             return 1
         print("check ok: manifest, attribution, summary, DB agree "
-              "(IMF raw not redistributed)")
+              "(IMF raw absent from current tree; pre-f0fde83 history "
+              "disclosed)")
         return 0
     if args.offline:
         raw = latest_raw()

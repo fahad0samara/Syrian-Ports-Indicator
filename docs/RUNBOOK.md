@@ -27,8 +27,10 @@
   أقل من المنشور يُرفض (exit 2) ولا يُكتب شيء. التجاوز اليدوي الواعي:
   تشغيل يدوي مع `force=true` أو `python3 src/build.py --force`.
 - **الخام**: لقطة IMF اليومية `data/raw/portwatch_syria_YYYY-MM-DD.json`
-  **محلية فقط ومستثناة بـ`.gitignore`** — لا تُرتكب ولا تُدفع ولا
-  تُعاد نشرها أبداً (شروط IMF لا تحسم حق إعادة نشر الخام اليومي؛
+  **محلية فقط في الشجرة الحالية ومستثناة بـ`.gitignore`** — لا
+  تُرتكب ولا تُدفع ولا تُعاد نشرها من الآن (لقطة 2026-12-23 ما
+  زالت في تاريخ git قبل `f0fde83` بانتظار إعادة الكتابة أدناه؛
+  شروط IMF لا تحسم حق إعادة نشر الخام اليومي؛
   المنشور مشتقات مجمّعة فقط). بصمتها SHA-256 في
   `data/manifest.json` للمنشأ، وسجل كل سحب في
   `data/raw/ledger.jsonl` (بيانات وصفية: تاريخ، بصمة، صفوف،
@@ -55,3 +57,41 @@ python3 -m pytest -q            # اختبارات (بلا شبكة)
 حدّث `OFFICIAL` في `src/build.py` بمجاميع هيئة الموانئ الجديدة مع
 فترتها، وأعد البناء؛ جدول الفجوة في الموقع و`docs/AUDIT.md` يُحدَّثان
 (الثاني يدوياً بلقطة التاريخ).
+
+## إعادة كتابة التاريخ مرة واحدة (بيد Fahad — قرار 2026-12-23)
+
+الهدف: حذف خام IMF اليومي وبلاطات Esri المضمّنة من كل التاريخ،
+لا من الشجرة الحالية فقط (الحالية نظيفة أصلاً: مشتقات + EOX).
+أدوات الوكيل لا تملك force-push، لذلك تُنفَّذ يدوياً مرة واحدة.
+الثمن المعلن: كل SHA منذ أول التزام بيانات يتغيّر، وروابط
+الالتزامات القديمة وPR #1 تنكسر، وأي نسخة محلية قديمة يجب
+إعادة استنساخها. رابط الموقع الحي لا يتغيّر.
+
+```bash
+git clone https://github.com/fahad0samara/Syrian-Ports-Indicator.git ports-clean
+cd ports-clean
+pip install git-filter-repo   # أو مدير حزمك
+git filter-repo --invert-paths \
+  --path data/raw/portwatch_syria_2026-12-23.json \
+  --path-glob 'data/raw/portwatch_syria_*.json.gz'
+# بلاطات Esri مضمّنة داخل index.html القديم: استبدل محتوى كل نسخة
+# تاريخية منه بنسخة EOX الحالية أو احذف الملف من التاريخ ثم أعده:
+git filter-repo --invert-paths --path index.html --path site/index.html
+cp /path/to/current/index.html index.html
+mkdir -p site && cp index.html site/index.html
+git add index.html site/index.html
+git commit -m "site: EOX Sentinel-2 map (history rewritten: IMF raw + Esri tiles purged)"
+python3 src/build.py --check && python3 -m pytest -q
+git log --all --oneline -- data/raw/portwatch_syria_2026-12-23.json  # يجب أن يكون فارغاً
+git push --force origin main
+```
+
+قبل/مع الدفع: احذف فرع `fix/ports-share-rounding-coverage-range`
+المدمج (رأسه `b6e4efd` يحتوي الخام في شجرته) — إعادة كتابة `main`
+وحدها لا تكفي ما دام الفرع حياً.
+بعد الدفع: تحقق أن Pages أعاد النشر من `main` وأن الموقع الحي
+يعرض EOX، ثم اطلب من GitHub Support تطهير النسخ المخزّنة
+(cached views) ومراجع `refs/pull/1/head` للالتزامات القديمة إن
+بقيت قابلة للوصول بـSHA — إعادة الكتابة وحدها لا تمسح كاش GitHub
+ولا مراجع الـPR.
+لا تعِد دفع أي نسخة محلية قديمة — ستعيد الخام إلى التاريخ.

@@ -30,6 +30,26 @@ def summary():
     return json.loads((R / "data/summary.json").read_text())
 
 
+def ensure_db():
+    """Clean-checkout case: ports.db is gitignored, so a fresh clone
+    (or the weekly runner after a no-op) has none -- or an empty file
+    a stray sqlite3.connect created. Build it from the published
+    derivatives instead of failing on missing tables."""
+    db = R / "data/ports.db"
+    ok = False
+    if db.exists() and db.stat().st_size:
+        try:
+            c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            tables = {r[0] for r in c.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            c.close()
+            ok = "monthly_derived" in tables and "meta" in tables
+        except sqlite3.Error:
+            ok = False
+    if not ok:
+        build.write_db_from_summary(summary())
+
+
 def raw_payload(path):
     """Snapshot payload bytes, independently of build's reader: plain
     .json as-is, legacy .json.gz decompressed."""
@@ -78,6 +98,7 @@ def tree_hashes(root):
 # --- published-data structure -------------------------------------------
 
 def test_db():
+    ensure_db()
     s = summary()
     c = sqlite3.connect(R / "data/ports.db")
     assert c.execute("pragma integrity_check").fetchone()[0] == "ok"
@@ -98,7 +119,11 @@ def test_db():
     assert abs(total - types) < 0.5
     meta = dict(c.execute("select key, value from meta"))
     assert meta["attribution"] == build.PORTWATCH_ATTRIBUTION
-    assert meta["raw_redistributed"] == "false"
+    assert meta["raw_redistributed_in_current_tree"] == "false"
+    assert meta["raw_present_in_git_history"] == "true"
+    if summary().get("rows_fingerprint"):
+        assert meta.get("rows_fingerprint") == \
+            summary()["rows_fingerprint"]
     if "daily" in tables:
         # Local working copy only (gitignored DB, never published).
         assert c.execute("select count(*) from daily").fetchone()[0] == s["rows"]
@@ -163,8 +188,19 @@ def test_imf_raw_not_redistributed():
     # republishing the raw daily series, so only derivatives ship.
     man = json.loads((R / "data/manifest.json").read_text())
     s = summary()
-    assert man["raw_redistributed"] is False
-    assert s["raw_redistributed"] is False
+    assert man["raw_redistributed_in_current_tree"] is False
+    assert s["raw_redistributed_in_current_tree"] is False
+    # honest scope: the 2026-12-23 snapshot is still in git history
+    assert man["raw_present_in_git_history"] is True
+    assert s["raw_present_in_git_history"] is True
+    assert "raw_redistributed" not in man and "raw_redistributed" not in s
+    assert "f0fde83" in s["license"] and "git" in s["license"]
+    assert s["license"] == build.PORTWATCH_LICENSE_NOTE
+    # rows_fingerprint: present copies must agree (absence is the
+    # pre-fingerprint published state, never invented retroactively)
+    fps = {x for x in (man.get("rows_fingerprint"),
+                       s.get("rows_fingerprint")) if x}
+    assert len(fps) <= 1
     assert man["attribution"] == build.PORTWATCH_ATTRIBUTION
     assert s["attribution"] == build.PORTWATCH_ATTRIBUTION
     assert "Kpler" in s["attribution"]
@@ -230,11 +266,19 @@ def test_honest_site():
     # tiles, nothing stored/embedded from Esri
     assert "Sentinel-2 cloudless" in h and "EOX IT Services GmbH" in h
     assert "tiles.maps.eox.at" in h and "CC BY 4.0" in h
-    assert "Esri" not in h and "arcgisonline" not in h
+    assert "arcgisonline" not in h  # Esri named only in history disclosure
+    assert "بلاطات Esri مضمّنة قديمة" in h
     assert "data:image/jpeg" not in h
     # tanker rhythm is observation rhythm, never supply security
     assert "أمن إمداد" not in h and "انتظام الناقلات" not in h
     assert "إيقاع رصد الناقلات" in h
+    # Banias labels: tankers invisible wherever its numbers appear,
+    # share is of the visible coast, never of actual movement
+    assert "ناقلات غير مرئية" in h and "البقايا المرئية" in h
+    assert "حصته من المرئي على الساحل" in h
+    assert "حصته من الساحل" not in h
+    assert "غياب إشارة، لا غياب إمداد" in h
+    assert "يُنشر مجمّعاً" in h
     assert "تدقيق الفجوة" in h
     # the site shows the summary's own coverage, whatever it currently is
     for a in summary()["official_audit"]:
@@ -259,6 +303,7 @@ def _assert_quarter_series(series):
 
 
 def test_unctad_second_witness():
+    ensure_db()
     s = summary()
     u = s["unctad"]
     assert "CC BY 3.0 IGO" in u["attribution"]
@@ -490,7 +535,8 @@ def test_publish_keeps_imf_raw_local_only():
         assert (root / "data/raw/portwatch_syria_2026-01-04.json").exists()
         # ...but nothing published lists or contains the raw rows
         man = json.loads((root / "data/manifest.json").read_text())
-        assert man["raw_redistributed"] is False
+        assert man["raw_redistributed_in_current_tree"] is False
+        assert man["raw_present_in_git_history"] is True
         assert not any("portwatch_syria_" in f["path"]
                        for f in man["files"])
         sums = (root / "data/raw/SHA256SUMS.txt").read_text()
@@ -640,7 +686,7 @@ def test_coast_shares_one_decimal_and_coverage_range_consistent():
     s = summary()
     h = (R / "site/index.html").read_text()
     shown = [float(x) for x in re.findall(
-        r'حصته من الساحل</span><span class="v">([0-9]+\.[0-9])%', h)]
+        r'حصته من المرئي على الساحل</span><span class="v">([0-9]+\.[0-9])%', h)]
     assert len(shown) == len(build.PORTS)
     latest = s["date_max"][:4]
     coast = sum(v.get(latest, 0) for v in s["yearly_portcalls"].values())
@@ -676,6 +722,11 @@ def test_licensing_boundaries():
     assert "United Nations Trade and Development Data Hub" in readme
     assert "Sentinel-2 cloudless by EOX" in readme
     assert "الخام اليومي لا يُعاد نشره" in readme
+    # history decision disclosed, not claimed clean
+    assert "تاريخ git: خام IMF وبلاطات Esri" in readme
+    assert "لا يُدَّعى أن التاريخ نظيف" in readme
+    runbook = (R / "docs/RUNBOOK.md").read_text()
+    assert "git filter-repo" in runbook and "force" in runbook
     # no stored satellite tiles anywhere in the tree
     assert not (R / "assets/tiles").exists()
     for src in (R / "src").glob("*.py"):
@@ -683,3 +734,79 @@ def test_licensing_boundaries():
         assert "arcgisonline" not in text
         assert "assets/tiles" not in text
         assert "data:image/jpeg" not in text
+
+
+# --- automation + methodology (2026-12-24): fingerprint, concordance,
+# tonne precision, 13-week window dates -------------------------------
+
+def test_rows_fingerprint_stable_and_published():
+    rows = make_rows(date(2024, 12, 30), 370)
+    fp = build.rows_fingerprint(rows)
+    assert build.rows_fingerprint(list(reversed(rows))) == fp
+    changed = [dict(r) for r in rows]
+    changed[0]["portcalls"] += 1
+    assert build.rows_fingerprint(changed) != fp
+    with tmp_root() as root:
+        assert build.publish(rows, "2026-01-04T00:00:00+00:00",
+                             unctad_live=False) == 0
+        s = json.loads((root / "data/summary.json").read_text())
+        man = json.loads((root / "data/manifest.json").read_text())
+        ledger = [json.loads(x) for x in
+                  (root / "data/raw/ledger.jsonl").read_text().splitlines()]
+        assert s["rows_fingerprint"] == fp
+        assert man["rows_fingerprint"] == fp
+        assert ledger[-1]["rows_fingerprint"] == fp
+        assert build.check() == []
+        # same-total historical revision is NOT swallowed as a no-op,
+        # even with the local raw gone (published fingerprint decides)
+        (root / "data/raw/portwatch_syria_2026-01-04.json").unlink()
+        revised = [dict(r) for r in rows]
+        revised[0]["import"] += 1
+        revised[1]["import"] -= 1  # totals/types unchanged
+        assert build.publish(revised, "2026-01-06T00:00:00+00:00",
+                             unctad_live=False) == 0
+        s2 = json.loads((root / "data/summary.json").read_text())
+        assert s2["rows_fingerprint"] != fp
+        assert build.check() == []
+
+
+def test_concordance_tonnes_and_13w_window_on_site():
+    import render as render_mod
+    s = summary()
+    h = (R / "site/index.html").read_text()
+    quarter, rows = render_mod._concordance_rows(s)
+    assert quarter and len(rows) == 3
+    assert f"حكم التوافق {quarter}" in h
+    assert "سنوياً" in h and "ربعياً" in h
+    for r in rows:  # AIS counts beside the percentages
+        assert f"{int(round(r['ais'])):,}" in h
+    last = s["unctad"]["data"]["lsci_syria"][-1]
+    assert f"{last['qoq_pct']:+.1f}%" in h  # QoQ shown, not YoY only
+    assert "متوسط العالم" not in h  # unsourced =100 claim removed
+    assert "الخط مكسور عند الفجوة" in h or "2021-Q3" in h
+    assert h.count('class="lsci-seg"') >= 4  # Tartous split in two
+    assert "المصدر: مركز بيانات" in h  # Arabic UNCTAD attribution
+    # tonnes at honest precision, exact integers not displayed
+    for v in s["derived"]["ports"].values():
+        if v["est_tonnes_per_call"]:
+            assert f">{v['est_tonnes_per_call']:,}</td>" not in h
+            assert f"{v['est_tonnes_per_call']:,}" not in h.split("</style>")[1] \
+                or v['est_tonnes_per_call'] < 1000  # 894 hides in CSS hex
+            assert render_mod._fmt_k(v["est_tonnes_per_call"]) in h
+    # 13-week window dates recomputed from as_of, integer percents
+    end = date.fromisoformat(s["derived"]["as_of"])
+    assert (end - timedelta(days=90)).isoformat() in h
+    assert (end - timedelta(days=90 + 364)).isoformat() in h
+    assert "قبل 52 أسبوعاً" in h
+    d = s["derived"]
+    if "calls_13w_start" in d["ports"]["port26"]:
+        for v in d["ports"].values():
+            assert (date.fromisoformat(v["calls_13w_end"])
+                    - date.fromisoformat(v["calls_13w_start"])).days == 90
+            assert (date.fromisoformat(v["calls_13w_end"])
+                    - date.fromisoformat(v["calls_13w_prev_end"])).days == 364
+            if v["calls"]:
+                assert v["est_import_tonnes_per_call"] is not None
+                assert abs(v["est_import_tonnes_per_call"]
+                           + v["est_export_tonnes_per_call"]
+                           - v["est_tonnes_per_call"]) <= 2
