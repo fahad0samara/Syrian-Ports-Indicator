@@ -80,15 +80,21 @@ def _stabilized_growth(s, latest, prev):
         total = 0.0
         for mo in range(7, 12):
             month = f"{year}-{mo:02d}"
-            rows = {m["portid"]: m for m in s.get("monthly", [])
-                    if m["month"] == month}
+            month_rows = [m for m in s.get("monthly", [])
+                          if m["month"] == month]
+            rows = {m["portid"]: m for m in month_rows}
+            if len(rows) != len(month_rows):
+                return None  # duplicate port row: refuse, never last-wins
             if set(rows) != {pid for pid, *_ in PORT_META}:
                 return None
-            if any((rows[pid].get("days") or 0)
-                   < _cal.monthrange(int(year), mo)[1]
-                   for pid in rows):
-                return None
-            total += sum(rows[pid].get("portcalls") or 0 for pid in rows)
+            for pid in rows:
+                days = rows[pid].get("days")
+                calls = rows[pid].get("portcalls")
+                if days != _cal.monthrange(int(year), mo)[1]:
+                    return None
+                if not isinstance(calls, (int, float)) or calls < 0:
+                    return None
+                total += calls
         totals[year] = total
     if not totals[prev]:
         return None
@@ -678,7 +684,7 @@ def render_site(s):
         if _yp and _yp.get("growth_pct") is not None:
             delta = _yp["growth_pct"]
             delta_label = (f'مقابل نفس الفترة من {prev} حتى '
-                           f'{yoy["prev_cutoff"]} ({_fmt(_yp["prev_same_period"])})')
+                           f"{yoy['prev_cutoff']} ({_fmt(_yp['prev_same_period'])})")
         else:
             delta = (v - pv) / pv * 100 if pv else 0
             delta_label = f'مقابل {prev} ({_fmt(pv)})'
@@ -753,7 +759,7 @@ def render_site(s):
     # is shown beside it in the same card.
     _stab = _stabilized_growth(s, latest, prev)
     growth_caveat = (
-        f'<div class="l stab">بعد استقرار الرصد: '
+        f'<div class="l stab">مقارنة تموز–تشرين الثاني (أشهر كاملة): '
         f'<b dir="ltr">{_stab["growth_pct"]:+.1f}%</b> '
         f'تموز–تشرين الثاني {latest} مقابل {prev} '
         f'({_fmt(_stab["latest"])} مقابل {_fmt(_stab["prev"])} نداء، '
@@ -761,7 +767,7 @@ def render_site(s):
         f'<div class="l caveat">⚠ تحذير تغطية: رقم العنوان أعلاه يقارن '
         f'بسنة أساس ({prev}) صعد فيها رصد AIS داخل السنة نفسها، فيخلط '
         f'نمواً مرئياً بانكشاف تغطية AIS بنسب غير معروفة — لا يُقرأ '
-        f'نمواً فعلياً وحده؛ مقارنة ما بعد الاستقرار أعلاه هي الأقرب '
+        f'نمواً فعلياً وحده؛ مقارنة الأشهر الكاملة أعلاه أقل تلوثاً بصعود التغطية وهي الأقرب '
         f'للنمو المرئي.</div>'
         if _stab else
         f'<div class="l caveat">⚠ تحذير تغطية: قد يعكس نمو المرئي '
