@@ -726,7 +726,7 @@ def test_headline_growth_carries_adjacent_coverage_caveat():
     assert "تحذير تغطية" in card and "انكشاف تغطية AIS" in card
     if totals[prev] and totals[latest] is not None:
         pct = 100 * (totals[latest] / totals[prev] - 1)
-        assert "بعد استقرار الرصد" in card
+        assert "مقارنة تموز–تشرين الثاني (أشهر كاملة)" in card
         assert "تموز–تشرين الثاني" in card
         assert f"{pct:+.1f}%" in card
         assert f"{int(round(totals[latest])):,}" in card
