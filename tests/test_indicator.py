@@ -696,6 +696,42 @@ def test_partial_marks_and_small_base_warning_on_site():
     # growth card must declare the same-period comparison
     assert "نفس الفترة" in h
 
+def test_headline_growth_carries_adjacent_coverage_caveat():
+    # Rejecter audit 2026-12-24: the same-period headline compares
+    # against a base year whose AIS coverage ramped up inside the
+    # year, so it mixes visible growth with coverage exposure. The
+    # card must show the Jul-Nov post-stabilization comparison
+    # (recomputed here from monthly, never pinned) and the coverage
+    # warning adjacent to the headline, not buried lower down.
+    import calendar as _cal
+    s = summary()
+    h = (R / "site/index.html").read_text()
+    latest, prev = s["date_max"][:4], str(int(s["date_max"][:4]) - 1)
+    totals = {}
+    for year in (prev, latest):
+        total, complete = 0, True
+        for mo in range(7, 12):
+            rows = [m for m in s["monthly"]
+                    if m["month"] == f"{year}-{mo:02d}"]
+            if len(rows) != len(build.PORTS) or any(
+                    (m.get("days") or 0) < _cal.monthrange(int(year), mo)[1]
+                    for m in rows):
+                complete = False
+                break
+            total += sum(m["portcalls"] or 0 for m in rows)
+        totals[year] = total if complete else None
+    growth = s["yoy_same_period"]["coast"]["growth_pct"]
+    card_start = h.index(f'<div class="n" dir="ltr">{growth:+.1f}%</div>')
+    card = h[card_start:card_start + 1600]
+    assert "تحذير تغطية" in card and "انكشاف تغطية AIS" in card
+    if totals[prev] and totals[latest] is not None:
+        pct = 100 * (totals[latest] / totals[prev] - 1)
+        assert "بعد استقرار الرصد" in card
+        assert "تموز–تشرين الثاني" in card
+        assert f"{pct:+.1f}%" in card
+        assert f"{int(round(totals[latest])):,}" in card
+        assert f"{int(round(totals[prev])):,}" in card
+
 def test_coast_shares_one_decimal_and_coverage_range_consistent():
     # Whole-percent coast shares summed to 101% (40+3+58) unexplained;
     # one decimal plus a rounding note, recomputed from the summary so
