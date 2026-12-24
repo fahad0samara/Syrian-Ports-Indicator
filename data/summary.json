@@ -3828,6 +3828,139 @@
    "gap": 381.0
   }
  ],
+ "ais_coverage_by_year": {
+  "scope_ar": "المؤشر للاذقية وطرطوس معاً (نطاق المقام الرسمي المتاح)؛ بانياس منفصل لأن ناقلاته غير مرئية أصلاً (تغطيته في فترة السنتين في official_audit)",
+  "index_base_year": "2024",
+  "definition_ar": "التغطية = المرئي بـAIS ÷ الرسمي، للنطاق والفترة نفسيهما تماماً. المؤشر = مرئي اللاذقية وطرطوس في السنة ÷ مرئيهما في 2024 × 100؛ مؤشر ظهور في الإشارة، لا مؤشر حركة فعلية.",
+  "warning_ar": "قفزة 2025 جزئياً سفن عادت تشغّل إشارة AIS أو دخلت نطاق الالتقاط، لا سفن جديدة كلها؛ ونسبة كلٍّ منهما غير معروفة من البيانات المتاحة. لذلك لا تُقرأ القفزة نمواً فعلياً، ولا تُحسب تغطية لكل سنة بلا مقام رسمي لسنتها.",
+  "years": [
+   {
+    "year": "2019",
+    "partial": false,
+    "ais_visible_coast": 259.0,
+    "ais_visible_latakia_tartus": 259.0,
+    "ais_visible_banias": 0.0,
+    "index_latakia_tartus_base100": 144.7,
+    "yoy_visible_latakia_tartus_pct": null,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2020",
+    "partial": false,
+    "ais_visible_coast": 269.0,
+    "ais_visible_latakia_tartus": 269.0,
+    "ais_visible_banias": 0.0,
+    "index_latakia_tartus_base100": 150.3,
+    "yoy_visible_latakia_tartus_pct": 3.9,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2021",
+    "partial": false,
+    "ais_visible_coast": 259.0,
+    "ais_visible_latakia_tartus": 259.0,
+    "ais_visible_banias": 0.0,
+    "index_latakia_tartus_base100": 144.7,
+    "yoy_visible_latakia_tartus_pct": -3.7,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2022",
+    "partial": false,
+    "ais_visible_coast": 215.0,
+    "ais_visible_latakia_tartus": 215.0,
+    "ais_visible_banias": 0.0,
+    "index_latakia_tartus_base100": 120.1,
+    "yoy_visible_latakia_tartus_pct": -17.0,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2023",
+    "partial": false,
+    "ais_visible_coast": 158.0,
+    "ais_visible_latakia_tartus": 158.0,
+    "ais_visible_banias": 0.0,
+    "index_latakia_tartus_base100": 88.3,
+    "yoy_visible_latakia_tartus_pct": -26.5,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2024",
+    "partial": false,
+    "ais_visible_coast": 180.0,
+    "ais_visible_latakia_tartus": 179.0,
+    "ais_visible_banias": 1.0,
+    "index_latakia_tartus_base100": 100.0,
+    "yoy_visible_latakia_tartus_pct": 13.3,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2025",
+    "partial": false,
+    "ais_visible_coast": 815.0,
+    "ais_visible_latakia_tartus": 792.0,
+    "ais_visible_banias": 23.0,
+    "index_latakia_tartus_base100": 442.5,
+    "yoy_visible_latakia_tartus_pct": 342.5,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة وحدها في البيانات المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر"
+   },
+   {
+    "year": "2026",
+    "partial": true,
+    "ais_visible_coast": 1260.0,
+    "ais_visible_latakia_tartus": 1228.0,
+    "ais_visible_banias": 32.0,
+    "index_latakia_tartus_base100": 686.0,
+    "yoy_visible_latakia_tartus_pct": null,
+    "official_latakia_tartus": null,
+    "coverage_pct": null,
+    "coverage_status_ar": "لا مقام رسمي لهذه السنة كاملة — المتاح فترة جزئية فقط (انظر فترات المقارنة)، فلا تُحسب تغطية سنوية ولا تُقدَّر"
+   }
+  ],
+  "jump_2024_2025": {
+   "coast_from": 180.0,
+   "coast_to": 815.0,
+   "coast_change": 635.0,
+   "coast_change_pct": 352.8,
+   "latakia_tartus_from": 179.0,
+   "latakia_tartus_to": 792.0,
+   "latakia_tartus_change_pct": 342.5,
+   "change_by_port": {
+    "اللاذقية": 170.0,
+    "طرطوس": 443.0,
+    "بانياس": 22.0
+   },
+   "tartus_share_of_coast_change_pct": 69.8,
+   "monthly_coast_2025": {
+    "2025-01": 12.0,
+    "2025-02": 20.0,
+    "2025-03": 31.0,
+    "2025-04": 39.0,
+    "2025-05": 71.0,
+    "2025-06": 91.0,
+    "2025-07": 122.0,
+    "2025-08": 98.0,
+    "2025-09": 100.0,
+    "2025-10": 84.0,
+    "2025-11": 90.0,
+    "2025-12": 57.0
+   }
+  }
+ },
  "derived": {
   "as_of": "2026-12-18",
   "ports": {

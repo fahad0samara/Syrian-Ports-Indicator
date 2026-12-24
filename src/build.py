@@ -287,6 +287,8 @@ def summarize(rows, stamp, sha, unctad=None):
                                     for k, v in yearly.items()},
                "monthly": monthly}
     summary["official_audit"] = official_audit(monthly)
+    summary["ais_coverage_by_year"] = ais_coverage_by_year(
+        monthly, dates[-1])
     summary["derived"] = derived_indicators(rows)
     summary["yoy_same_period"] = yoy_same_period(rows)
     if unctad:
@@ -480,6 +482,157 @@ def official_audit(monthly):
                     "coverage_pct": round(100 * visible / item["official"], 1)
                     if item["official"] else None,
                     "gap": item["official"] - visible})
+    return out
+
+
+def ais_coverage_by_year(monthly, date_max=None, official_items=None):
+    """Year-by-year AIS-visible index, and coverage only where honest.
+
+    Coverage is AIS-visible / official for the SAME scope and period.
+    The official aggregates available to this project are a half-year
+    (H1 2026, exact), an imprecise two-year total, and a two-year
+    Baniyas tanker total -- none is a calendar-year denominator for
+    Latakia+Tartus, so no calendar-year coverage percentage can be
+    computed from the available data, for any year. Inventing one by
+    splitting the two-year total, or by applying the H1-2026 ratio to
+    other years, would fabricate precision: coverage itself is what
+    changed (the 2025 jump is partly ships switching AIS back on /
+    entering capture, not only new ships, in unknown proportions).
+
+    What IS published per year: the AIS-visible count (coast, and
+    Latakia+Tartus -- the scope of the official denominator), an
+    index of the visible count (2024 = 100, the last pre-jump year),
+    and the visible year-on-year change. ``coverage_pct`` stays
+    ``None`` with an explicit status until an official aggregate
+    covering exactly Jan-Dec of a year for Latakia+Tartus is added to
+    OFFICIAL, at which point it is computed here automatically.
+    """
+    if official_items is None:
+        official_items = OFFICIAL
+    years = sorted({r["month"][:4] for r in monthly})
+    if not years:
+        return {"years": []}
+    latest = years[-1]
+    partial_latest = bool(date_max) and date_max[5:] != "12-31"
+
+    def _visible(year, ports):
+        return sum(r["portcalls"] for r in monthly
+                   if r["month"][:4] == year and r["portid"] in ports)
+
+    # Exact calendar-year official denominators only: an item whose
+    # months are precisely Jan..Dec of one year, Latakia+Tartus scope,
+    # all vessel types. Half-year / multi-year / tanker-only items
+    # deliberately do not qualify.
+    official_by_year = {}
+    for item in official_items:
+        months = item.get("months")
+        if not months or len(months) != 12:
+            continue
+        year = months[0][:4]
+        if sorted(months) != [f"{year}-{m:02d}" for m in range(1, 13)]:
+            continue
+        if set(item.get("ports") or []) != {"port26", "port2227"}:
+            continue
+        if item.get("visible_field", "portcalls") != "portcalls":
+            continue
+        official_by_year[year] = item["official"]
+
+    base_year = "2024" if "2024" in years else years[0]
+    base_visible = _visible(base_year, ("port26", "port2227"))
+    rows = []
+    prev_visible = None
+    for year in years:
+        lt = _visible(year, ("port26", "port2227"))
+        coast = _visible(year, tuple(PORTS))
+        partial = year == latest and partial_latest
+        official = official_by_year.get(year)
+        if official:
+            coverage = round(100 * lt / official, 1)
+            status = "مقام رسمي لسنة كاملة مطابقة"
+        elif year == latest:
+            coverage = None
+            status = ("لا مقام رسمي لهذه السنة كاملة — المتاح فترة "
+                      "جزئية فقط (انظر فترات المقارنة)، فلا تُحسب "
+                      "تغطية سنوية ولا تُقدَّر")
+        else:
+            coverage = None
+            status = ("لا مقام رسمي لهذه السنة وحدها في البيانات "
+                      "المتاحة — لا تُحسب تغطية سنوية ولا تُقدَّر")
+        rows.append({
+            "year": year,
+            "partial": partial,
+            "ais_visible_coast": coast,
+            "ais_visible_latakia_tartus": lt,
+            "ais_visible_banias": coast - lt,
+            "index_latakia_tartus_base100": (
+                round(100 * lt / base_visible, 1) if base_visible
+                else None),
+            # A partial latest year is never compared with a full
+            # previous year here; the same-period comparison lives in
+            # yoy_same_period.
+            "yoy_visible_latakia_tartus_pct": (
+                round(100 * (lt / prev_visible - 1), 1)
+                if prev_visible and not partial else None),
+            "official_latakia_tartus": official,
+            "coverage_pct": coverage,
+            "coverage_status_ar": status,
+        })
+        prev_visible = lt
+
+    out = {
+        "scope_ar": ("المؤشر للاذقية وطرطوس معاً (نطاق المقام الرسمي "
+                     "المتاح)؛ بانياس منفصل لأن ناقلاته غير مرئية "
+                     "أصلاً (تغطيته في فترة السنتين في official_audit)"),
+        "index_base_year": base_year,
+        "definition_ar": ("التغطية = المرئي بـAIS ÷ الرسمي، للنطاق "
+                          "والفترة نفسيهما تماماً. المؤشر = مرئي "
+                          "اللاذقية وطرطوس في السنة ÷ مرئيهما في "
+                          f"{base_year} × 100؛ مؤشر ظهور في الإشارة، "
+                          "لا مؤشر حركة فعلية."),
+        "warning_ar": ("قفزة 2025 جزئياً سفن عادت تشغّل إشارة AIS أو "
+                       "دخلت نطاق الالتقاط، لا سفن جديدة كلها؛ "
+                       "ونسبة كلٍّ منهما غير معروفة من البيانات "
+                       "المتاحة. لذلك لا تُقرأ القفزة نمواً فعلياً، "
+                       "ولا تُحسب تغطية لكل سنة بلا مقام رسمي "
+                       "لسنتها."),
+        "years": rows,
+    }
+    # Decomposition of the 2024->2025 jump, while both years exist:
+    # how much of the coast increase each port accounts for.
+    by_year = {r["year"]: r for r in rows}
+    if "2024" in by_year and "2025" in by_year:
+        change = {}
+        for pid, name in PORTS.items():
+            change[name] = (_visible("2025", (pid,))
+                            - _visible("2024", (pid,)))
+        coast_change = (by_year["2025"]["ais_visible_coast"]
+                        - by_year["2024"]["ais_visible_coast"])
+        monthly_coast = {}
+        for r in monthly:
+            if r["month"].startswith("2025-"):
+                monthly_coast[r["month"]] = (
+                    monthly_coast.get(r["month"], 0) + r["portcalls"])
+        out["jump_2024_2025"] = {
+            "coast_from": by_year["2024"]["ais_visible_coast"],
+            "coast_to": by_year["2025"]["ais_visible_coast"],
+            "coast_change": coast_change,
+            "coast_change_pct": round(
+                100 * (by_year["2025"]["ais_visible_coast"]
+                       / by_year["2024"]["ais_visible_coast"] - 1), 1),
+            "latakia_tartus_from":
+                by_year["2024"]["ais_visible_latakia_tartus"],
+            "latakia_tartus_to":
+                by_year["2025"]["ais_visible_latakia_tartus"],
+            "latakia_tartus_change_pct": round(
+                100 * (by_year["2025"]["ais_visible_latakia_tartus"]
+                       / by_year["2024"]["ais_visible_latakia_tartus"]
+                       - 1), 1),
+            "change_by_port": change,
+            "tartus_share_of_coast_change_pct": (
+                round(100 * change[PORTS["port2227"]] / coast_change, 1)
+                if coast_change else None),
+            "monthly_coast_2025": dict(sorted(monthly_coast.items())),
+        }
     return out
 
 
@@ -1041,6 +1194,21 @@ def rebuild_from_summary():
         print("no raw snapshot and no data/summary.json", file=sys.stderr)
         return 1
     summary = json.loads(summary_path.read_text())
+    # Year-by-year coverage/index is a pure derivative of the
+    # published monthly aggregates: recompute it here too, so a
+    # checkout rebuild (and the weekly refresh) can never serve a
+    # stale or missing block.
+    coverage_block = ais_coverage_by_year(
+        summary.get("monthly") or [], summary.get("date_max"))
+    if "ais_coverage_by_year" in summary:
+        summary["ais_coverage_by_year"] = coverage_block
+    else:  # first migration: keep the summarize() key order
+        rebuilt = {}
+        for key, value in summary.items():
+            rebuilt[key] = value
+            if key == "official_audit":
+                rebuilt["ais_coverage_by_year"] = coverage_block
+        summary = rebuilt
     # Migrate attribution fields in place (key order of an already
     # migrated summary is preserved, keeping rebuilds byte-identical).
     summary.pop("raw_redistributed", None)  # unscoped claim, retired
