@@ -1,377 +1,647 @@
-<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#04141b">
-<title>مؤشر الموانئ السورية — نداءات مرئية بـAIS</title>
-<meta name="description" content="حركة الموانئ السورية المرئية بإشارات AIS (نظام التعريف الآلي للسفن): اللاذقية وطرطوس وبانياس، من بيانات منصة PortWatch لصندوق النقد الدولي.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304141b'/%3E%3Ccircle cx='16' cy='13' r='5' fill='none' stroke='%232dd4bf' stroke-width='2.5'/%3E%3Cpath d='M5 24c4-3 7 2 11 0s7 2 11 0' stroke='%2338bdf8' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مؤشر الموانئ السورية | نداءات AIS في اللاذقية وبانياس وطرطوس</title>
+<meta name="description" content="نداءات السفن المرئية بإشارات AIS في اللاذقية وبانياس وطرطوس، من بيانات IMF PortWatch حتى 2026-12-18، مع مقارنة بالأرقام الرسمية ومؤشرات UNCTAD.">
 <style>
-:root{--bg:#04141b;--panel:#07222c;--panel2:#092b37;--line:#123c49;--ink:#e6f2f2;
---muted:#93b8bd;--faint:#7fa8ad;--teal:#2dd4bf;--amber:#f0b35e}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;overflow-x:hidden;background:radial-gradient(1100px 520px at 50% -80px,#07303c,#04141b 62%);
-color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,"Noto Kufi Arabic",Tahoma,sans-serif;
-font-variant-numeric:tabular-nums;line-height:1.6}
-.wrap{max-width:1280px;margin:0 auto;padding:0 20px}
-.topbar{border-bottom:1px solid var(--line);background:rgba(4,20,27,.92);position:sticky;top:0;z-index:6;backdrop-filter:blur(8px)}
-.topbar .wrap{display:flex;align-items:center;gap:12px;padding:11px 20px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15.5px;white-space:nowrap}
-.brand .live{width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(45,212,191,.16)}
-.spacer{flex:1}
-.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 12px;font-size:12.5px;color:var(--muted);white-space:nowrap}
-.chip b{color:var(--ink)}
-.head{padding:34px 0 18px;display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
-.eyebrow{color:var(--teal);font-size:13px;font-weight:800;letter-spacing:.4px;margin:0 0 8px}
-h1{font-size:clamp(28px,3.8vw,42px);line-height:1.25;margin:0;font-weight:800}
-.lede{color:var(--muted);font-size:16px;margin:10px 0 0;max-width:44em}.lede b{color:var(--ink)}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:8px 0 16px}
-.kpi{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
-border-radius:14px;padding:15px 18px}
-.kpi .n{font-size:34px;font-weight:800;line-height:1.1}
-.kpi .l{color:var(--muted);font-size:13px;margin-top:3px}
-.kpi.hot{border-color:#155e52}.kpi.hot .n{color:var(--teal)}
-.kpi .l.stab{color:var(--ink);margin-top:8px}.kpi .l.stab b{color:var(--teal);font-size:17px}
-.kpi .l.caveat{color:var(--amber)}
-.console{display:grid;grid-template-columns:308px 1fr 308px;gap:14px;align-items:stretch}.console>*{min-width:0}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
-.panel h2{font-size:15px;margin:0 0 4px;font-weight:800}
-.panel .sub{color:var(--faint);font-size:12.5px;margin:0 0 14px}
-.map-panel{padding:16px;overflow:hidden;display:flex;flex-direction:column;gap:12px}.detail[hidden]{display:none!important}.map-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.map-head h2{font-size:15px;margin:0}.map-head span{color:var(--faint);font-size:12.5px}.map-foot{display:flex;justify-content:space-between;gap:12px;color:var(--faint);font-size:12.5px;border-top:1px solid var(--line);padding-top:11px}.detail{height:100%;display:flex;flex-direction:column}.detail .types{margin-top:auto;padding-top:14px}
-.realmap{position:relative;width:100%;aspect-ratio:1/1.04;margin:auto 0;border-radius:10px;overflow:hidden;direction:ltr;background:linear-gradient(160deg,#06222e,#04141b)}
-.realmap .tile{position:absolute;object-fit:cover;filter:saturate(.72) brightness(.68) contrast(1.08)}
-.map-port{position:absolute;transform:translate(-50%,-50%);pointer-events:none;transition:opacity .15s}
-.map-port .ring{display:block;border:2.6px solid;border-radius:50%;transform:translate(-50%,-50%);position:absolute;left:50%;top:50%;box-shadow:0 0 18px rgba(0,0,0,.45)}
-.map-port .ring.dashed{border-style:dashed}
-.map-port .pin{position:absolute;left:50%;top:50%;width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #04141b}
-.map-label{position:absolute;transform:translate(calc(-100% - 20px),-50%);background:rgba(7,34,44,.94);border:1px solid #16414f;border-radius:9px;padding:5px 12px;display:flex;gap:8px;align-items:baseline;white-space:nowrap;transition:opacity .15s}
-.map-label b{font-size:16px}.map-label span{font-size:17px;font-weight:800}.map-label small{color:#7fa8ad;font-size:11.5px}
-.map-attr{position:absolute;right:8px;bottom:6px;font-size:10.5px;color:#7fa8ad;background:rgba(4,20,27,.75);padding:1px 7px;border-radius:6px}
-.map-attr a{color:#9fc6cb}
-.map-scale{position:absolute;left:10px;bottom:6px;font-size:11px;color:#9fc6cb;background:rgba(4,20,27,.75);padding:1px 8px;border-radius:6px;direction:rtl}
-.map-fallback{position:absolute;inset:auto 12px 34px 12px;background:rgba(23,17,6,.94);border:1px solid #5c4718;color:#e3d3ac;border-radius:9px;padding:8px 12px;font-size:13px;direction:rtl;text-align:center}
-.map-name{fill:#e6f2f2;font-size:17px;font-weight:800}
-.map-num{font-size:18px;font-weight:800}.map-unit{fill:#7fa8ad;font-size:12px}
-.map-sea{fill:#3d7d84;font-size:15px;font-weight:700}.map-note{fill:#527f85;font-size:11.5px}
-.zone{fill:#527f85;font-size:11px}
-.port-row{display:block;width:100%;text-align:right;background:var(--panel2);border:1px solid var(--line);
-border-radius:13px;padding:14px 15px;margin-bottom:11px;color:var(--ink);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
-.port-row:hover{border-color:#1d5a68}
-.port-row[aria-pressed="true"]{border-color:var(--teal);background:#0a3440;box-shadow:inset 3px 0 0 var(--teal)}
-.port-row:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.port-row>span{display:block}.pr-head{display:flex!important;align-items:center;gap:9px}
-.pr-dot{width:10px;height:10px;border-radius:50%;flex:none}
-.pr-name{font-size:18px;font-weight:800}.pr-latin{color:var(--faint);font-size:11px;letter-spacing:1.6px;direction:ltr}
-.pr-status{margin-inline-start:auto;font-size:11.5px;color:var(--teal);border:1px solid #155e52;border-radius:999px;padding:1px 9px;white-space:nowrap}
-.pr-status.warn{color:var(--amber);border-color:#5c4718}
-.pr-num{font-size:40px;font-weight:800;line-height:1.1;margin-top:8px}
-.pr-unit{color:var(--muted);font-size:12.5px}
-.pr-delta{font-size:13.5px;font-weight:700;margin-top:5px}.pr-delta span{color:var(--muted);font-weight:400}
-.pr-meta{border-top:1px solid var(--line);margin-top:11px;padding-top:10px;color:var(--muted);font-size:13px}
-.pr-meta b{color:var(--ink)}
-.spark{width:100%;height:auto;display:block;margin-top:10px}
-.spark-years{display:flex!important;justify-content:space-between;direction:ltr;color:var(--faint);font-size:11px;margin-top:2px}
-.tbl-note{color:var(--faint);font-size:12.5px;margin:10px 2px 0}
-.warn-text{color:var(--amber);font-size:12px;line-height:1.5}
-.partial{color:var(--amber);font-size:12px;white-space:nowrap}
-.detail-row{display:flex;justify-content:space-between;gap:14px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
-.detail-row:last-child{border-bottom:none}
-.detail-row .k{color:var(--muted)}.detail-row .v{font-weight:700;text-align:left}
-.typebar{display:grid;grid-template-columns:78px 1fr 44px;gap:10px;align-items:center;font-size:13px;margin:9px 0}
-.typebar .track{height:9px;background:#16414f;border-radius:99px;overflow:hidden}
-.typebar .fill{height:100%;border-radius:99px}
-.typebar .v{text-align:left;font-weight:700}
-section{padding:30px 0 6px}
-h2.sec{font-size:23px;margin:0 0 6px;font-weight:800}
-.sub2{color:var(--muted);margin:0 0 18px;font-size:15px}
-.legend{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-.legend button{display:inline-flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);
-color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:13.5px;cursor:pointer}
-.legend button .dot{width:10px;height:10px;border-radius:50%}
-.legend button[aria-pressed="false"]{opacity:.38}
-.legend button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.chart{width:100%;height:auto;display:block;direction:ltr}
-.chart .grid{stroke:#123c49}.chart .yearline{stroke:#1a4b59;stroke-dasharray:3 5}
-.chart .axis{fill:#93b8bd;font-size:15px}.chart .axis-note{fill:#7fa8ad;font-size:14px}
-.tables{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tbl-scroll{overflow-x:auto}.tbl-scroll table{min-width:760px}.tables>*{min-width:0}
-table{width:100%;border-collapse:collapse;font-size:14.5px}
-caption{text-align:right;font-weight:800;font-size:16px;padding-bottom:12px}
-th{color:var(--muted);font-weight:600;font-size:13px;text-align:right;padding:8px 10px;border-bottom:1px solid #1d5a68}
-td{padding:8px 10px;border-bottom:1px solid var(--line)}
-tbody tr:nth-child(even){background:rgba(255,255,255,.022)}
-tbody tr:hover{background:rgba(45,212,191,.06)}
-td.num,th.num{text-align:left;direction:ltr}
-.method{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.method h3{margin:0 0 10px;font-size:16.5px}
-.method ul{margin:0;padding-inline-start:19px;color:var(--muted);font-size:14.5px}
-.method li{margin-bottom:7px}.method b{color:var(--ink)}
-.note{border-inline-start:3px solid var(--amber);background:#171106;border-radius:0 12px 12px 0;
-padding:16px 20px;color:#e3d3ac;font-size:14.5px;margin:16px 0 30px}.note b{color:#f3d894}
-footer{border-top:1px solid var(--line);padding:24px 0 38px;color:var(--faint);font-size:13px}
-footer .wrap{display:flex;gap:18px;flex-wrap:wrap}
-footer a{color:#9fc6cb}
-@media (max-width:1020px){.console{grid-template-columns:1fr 1fr}.map-panel{grid-column:1/-1;order:-1}.coast{min-height:0}}
-@media (max-width:680px){.realmap{min-height:420px}.brand{font-size:14px}.chip{font-size:11.5px;padding:2px 8px}.console,.tables,.method{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}
-.kpi .n{font-size:27px}.chip.hide-s{display:none}.wrap{padding:0 14px}.topbar .wrap{padding:11px 14px}
-.map-label{transform:translate(calc(-100% - 10px),-50%);padding:4px 8px;gap:5px}.map-label b{font-size:13px}.map-label span{font-size:14px}.map-label small{display:none}table{font-size:13px}td,th{padding:7px 6px}.pr-num{font-size:34px}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
-</style></head><body>
-<header class="topbar"><div class="wrap">
-  <div class="brand"><span class="live"></span>مؤشر الموانئ السورية</div>
-  <div class="spacer"></div>
-  <span class="chip hide-s">منصة <b>PortWatch</b> لصندوق النقد الدولي (IMF)</span>
-  <span class="chip">البيانات حتى <b dir="ltr">2026-12-18</b></span>
-</div></header>
+:root{
+  --navy:#002244; --blue:#0071bc; --teal:#00857c; --orange:#c75109;
+  --ink:#1c1a16; --muted:#4c5d6b; --rule:#c9d4dd; --rule-dark:#002244;
+  --paper:#f3efe4; --sheet:#fffdf7; --wash:#eef1f3; --sea:#dcebf3; --land:#f2e8d2;
+  --band-blue:#e6eff5; --band-sand:#f7edd8; --band-green:#e9f0e6; --band-rust:#f9ecdf; --band-grey:#eceff1;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Noto Naskh Arabic","Traditional Arabic",Georgia,serif;
+  font-size:17px;line-height:1.75;}
+h1,h2,h3,.sans,nav,button,.fig-title,.tbl caption,.eyebrow,.kpi-num,.src,.note{font-family:"Noto Kufi Arabic","Noto Sans Arabic",Helvetica,Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px;background:var(--sheet);border-inline:1px solid #ddd3bd}
+a{color:var(--blue)}
+/* masthead */
+.toprule{height:6px;background:var(--navy)}
+.masthead{display:flex;background:var(--band-blue);margin:0 -28px;padding-inline:28px;justify-content:space-between;align-items:baseline;gap:16px;padding:14px 0 10px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.masthead .series{font-family:"Noto Kufi Arabic",sans-serif;font-weight:700;color:var(--navy);font-size:15px;letter-spacing:.02em}
+.masthead .series small{display:block;font-weight:400;color:var(--muted);font-size:12.5px}
+.masthead .meta{font-family:"Noto Kufi Arabic",sans-serif;font-size:12.5px;color:var(--muted);text-align:left}
+nav.toc{background:var(--navy);margin:0 -28px;padding:9px 28px;font-size:13.5px}
+nav.toc a{color:#f2f6f9;text-decoration:none;margin-inline-end:22px;font-weight:600}
+nav.toc a:hover{color:#ffd9a8;text-decoration:underline}
+/* title block */
+.eyebrow{font-size:12.5px;font-weight:700;letter-spacing:.14em;color:var(--blue);margin:34px 0 8px}
+h1{font-size:44px;line-height:1.35;color:var(--navy);margin:0 0 6px;font-weight:800;max-width:880px}
+.subtitle{font-size:20px;color:#33475b;margin:0 0 18px;max-width:840px;line-height:1.7}
+.byline{font-family:"Noto Kufi Arabic",sans-serif;font-size:13px;color:var(--muted);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:8px 0;display:flex;gap:28px;flex-wrap:wrap}
+.byline b{color:var(--navy)}
+.disclaimer{font-size:13.5px;color:var(--muted);margin:12px 0 0;max-width:880px}
+/* layout: report column + margin rail */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:48px;margin-top:8px}
+.grid>*{min-width:0}
+img,svg{max-width:100%}
+h2{font-size:25px;color:var(--navy);margin:44px 0 4px;padding-top:18px;border-top:3px solid var(--navy);font-weight:800}
+h2 .sec-no{color:var(--blue)}
+.lede{font-size:18.5px;line-height:1.85}
+p{margin:10px 0}
+.findings{counter-reset:f;padding:0;margin:14px 0;list-style:none}
+.findings li{counter-increment:f;padding:10px 0 10px 0;border-bottom:1px solid var(--rule);padding-inline-start:44px;position:relative}
+.findings li::before{content:counter(f);position:absolute;inset-inline-start:0;top:12px;
+  font-family:"Noto Kufi Arabic",sans-serif;font-weight:800;color:var(--blue);font-size:20px}
+.findings b{color:var(--navy)}
+/* rail */
+.rail{padding-top:44px}
+.rail h3{font-size:13px;letter-spacing:.12em;color:var(--navy);border-bottom:2px solid var(--navy);padding-bottom:6px;margin:0 0 10px}
+.rail .box{border:1px solid var(--rule);border-top:4px solid var(--orange);padding:14px 16px;margin-bottom:22px;background:#fff}
+.rail .box h4{margin:0 0 6px;font-family:"Noto Kufi Arabic",sans-serif;font-size:14.5px;color:var(--orange)}
+.rail .box p{font-size:14.5px;line-height:1.7;margin:6px 0}
+.rail ul{padding-inline-start:18px;margin:6px 0;font-size:14.5px}
+.rail .src-list{font-size:13.5px;line-height:1.9}
+/* by the numbers */
+.btn-table{width:100%;border-collapse:collapse;font-family:"Noto Kufi Arabic",sans-serif}
+.btn-table th{font-size:12px;letter-spacing:.08em;color:var(--muted);text-align:right;border-bottom:2px solid var(--navy);padding:8px 6px;font-weight:700}
+.btn-table td{border-bottom:1px solid var(--rule);padding:11px 6px;vertical-align:middle}
+.btn-table .ind{font-size:15px;color:var(--ink)}
+.btn-table .ind small{display:block;color:var(--muted);font-size:12px}
+.btn-table .val{font-size:26px;font-weight:800;color:var(--navy);white-space:nowrap}
+.btn-table .val small{font-size:12px;color:var(--muted);font-weight:400}
+.spark{display:block}
+/* figures */
+figure{margin:26px 0 8px}
+.fig-title{font-size:16.5px;font-weight:800;color:var(--navy);margin:0 0 2px}
+.fig-title .fig-no{color:var(--blue)}
+.fig-sub{font-family:"Noto Kufi Arabic",sans-serif;font-size:13px;color:var(--muted);margin:0 0 12px}
+.panel-label{font-family:"Noto Kufi Arabic",sans-serif;font-weight:800;color:var(--navy);font-size:14px;margin:14px 0 2px}
+.panel-sub{font-family:"Noto Kufi Arabic",sans-serif;font-size:12.5px;color:var(--muted);margin:0 0 6px}
+.src,.note{font-size:12.5px;color:var(--muted);line-height:1.7;margin:8px 0 0}
+.note b,.src b{color:#33475b}
+svg.chart{width:100%;height:auto;display:block;direction:ltr}
+svg.chart text{font-family:"Noto Kufi Arabic","Noto Sans Arabic",sans-serif}
+.legend{display:flex;gap:20px;flex-wrap:wrap;font-family:"Noto Kufi Arabic",sans-serif;font-size:13px;margin:8px 0}
+.legend button{background:none;border:0;padding:2px 0;cursor:pointer;font:inherit;color:var(--ink);display:flex;align-items:center;gap:7px}
+.legend button[aria-pressed="false"]{opacity:.38;text-decoration:line-through}
+.sw{width:14px;height:14px;display:inline-block;flex:none}
+.sw.round{border-radius:50%}
+.controls{display:flex;gap:0;margin:10px 0;font-family:"Noto Kufi Arabic",sans-serif}
+.controls button{background:#fff;border:1px solid var(--navy);color:var(--navy);padding:6px 18px;font:inherit;font-size:14px;cursor:pointer;margin-inline-start:-1px}
+.controls button:first-child{margin-inline-start:0}
+.controls button[aria-pressed="true"]{background:var(--navy);color:#fff;font-weight:700}
+.controls button:focus-visible,.legend button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.map-frame{border:1px solid var(--rule)}
+.readout{font-family:"Noto Kufi Arabic",sans-serif;font-size:13.5px;color:var(--navy);min-height:24px;margin:6px 0 0}
+/* tables */
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;font-family:"Noto Kufi Arabic",sans-serif;font-size:14.5px;margin:10px 0 4px}
+.tbl caption{text-align:right;font-weight:800;color:var(--navy);font-size:16px;padding:0 0 8px}
+.tbl caption .fig-no{color:var(--blue)}
+.tbl th{border-top:2px solid var(--navy);border-bottom:1px solid var(--navy);padding:8px 8px;text-align:left;font-size:13px;color:var(--navy)}
+.tbl th:first-child{text-align:right}
+.tbl td{border-bottom:1px solid var(--rule);padding:8px;text-align:left;font-variant-numeric:tabular-nums}
+.tbl td:first-child{text-align:right}
+.tbl tr.total td{border-top:1px solid var(--navy);border-bottom:2px solid var(--navy);font-weight:800;color:var(--navy)}
+.tbl .warn{color:var(--orange);font-weight:700}
+/* port detail */
+.port-tabs{display:flex;gap:0;font-family:"Noto Kufi Arabic",sans-serif;margin:14px 0 0}
+.port-tabs button{background:var(--wash);border:1px solid var(--rule);border-bottom:2px solid var(--navy);padding:9px 26px;font:inherit;font-size:15px;cursor:pointer;color:#33475b;margin-inline-start:-1px}
+.port-tabs button[aria-selected="true"]{background:#fff;color:var(--navy);font-weight:800;border-top:3px solid var(--blue)}
+.port-detail{border:1px solid var(--rule);border-top:0;padding:18px 20px}
+.port-detail h3{margin:0 0 4px;color:var(--navy);font-size:20px}
+.port-detail h3 .latin{font-size:12px;letter-spacing:.18em;color:var(--muted);font-weight:400}
+.dl{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:14px 0;border-top:1px solid var(--rule)}
+.dl div{padding:12px 14px 12px 0;border-bottom:1px solid var(--rule)}
+.dl dt{font-family:"Noto Kufi Arabic",sans-serif;font-size:12px;color:var(--muted)}
+.dl dd{margin:2px 0 0;font-family:"Noto Kufi Arabic",sans-serif;font-size:23px;font-weight:800;color:var(--navy)}
+.dl dd small{font-size:12px;color:var(--muted);font-weight:400}
+.typebars{margin:8px 0}
+.typebar{display:grid;grid-template-columns:120px 1fr 90px;align-items:center;gap:12px;font-family:"Noto Kufi Arabic",sans-serif;font-size:13.5px;padding:4px 0}
+.typebar .track{background:var(--wash);height:16px;position:relative;direction:ltr}
+.typebar .fill{position:absolute;inset:0 auto 0 0;background:var(--blue)}
+.typebar .n{text-align:left;font-variant-numeric:tabular-nums;color:var(--navy);font-weight:700}
+/* methodology / footer */
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.cols2 h3{color:var(--navy);font-size:16px;margin:16px 0 4px}
+.cols2 ul{padding-inline-start:20px;margin:6px 0}
+footer{margin-top:56px;border-top:3px solid var(--navy);padding:20px 0 44px;font-size:13.5px;color:var(--muted)}
+footer .refs{font-family:"Noto Kufi Arabic",sans-serif;font-size:12.5px;line-height:2;word-break:break-all}
+footer b{color:var(--navy)}
+/* coloured report bands */
+.titleband{background:var(--band-sand);margin:0 -28px;padding:6px 28px 22px;border-bottom:1px solid #e2d3ae}
+main section{margin:0 -28px;padding:2px 28px 26px}
+#summary{background:var(--band-blue)}
+#map{background:var(--band-sand)}
+#ports{background:var(--band-green)}
+#audit{background:var(--band-rust)}
+#method{background:var(--band-green)}
+#annex{background:var(--band-grey)}
+#numbers,#trend,#unctad{background:var(--sheet)}
+.btn-table th,.tbl th{background:var(--band-blue)}
+.btn-table tbody tr:nth-child(even) td,.tbl tbody tr:nth-child(even) td{background:rgba(230,239,245,.55)}
+.rail .box{background:var(--band-rust)}
+.port-detail{background:#fff}
+.port-tabs button[aria-selected="true"]{background:var(--band-sand)}
+.controls button{background:var(--sheet)}
+.map-frame{border:1px solid #b9c9d4;background:var(--sea)}
+footer{background:var(--navy);color:#cfdde7;margin:56px -28px 0;padding:24px 28px 44px;border-top:0}
+footer b{color:#fff}
+footer a{color:#ffd9a8}
+@media (max-width:900px){
+  .grid{grid-template-columns:minmax(0,1fr);gap:8px}
+  .spark{width:110px;height:auto}
+  .btn-table .ind{font-size:13.5px}
+  table.tbl{font-size:13px}
+  .rail{padding-top:8px}
+  h1{font-size:32px}.subtitle{font-size:17.5px}
+  .dl{grid-template-columns:1fr 1fr}
+  .cols2{grid-template-columns:1fr;gap:4px}
+  .wrap{padding:0 18px}
+  .masthead,nav.toc,.titleband,main section,footer{margin-inline:-18px;padding-inline:18px}
+  .btn-table .val{font-size:21px}
+  .typebar{grid-template-columns:96px 1fr 64px}
+  nav.toc a{margin-inline-end:14px}
+}
+</style>
+</head>
+<body>
+<div class="toprule"></div>
+<div class="wrap">
+  <header class="masthead">
+    <div class="series">مؤشرات عالية التردد — سوريا
+      <small>اللاذقية · بانياس · طرطوس — نداءات سفن من بيانات AIS</small></div>
+    <div class="meta">آخر تحديث: سُحبت البيانات في 2026-12-23، وهي حتى 2026-12-18<br>تحديث أسبوعي · تجميعات فقط</div>
+  </header>
+  <nav class="toc" aria-label="أقسام الصفحة">
+    <a href="#summary">ملخص</a><a href="#numbers">أرقام أساسية</a><a href="#map">خريطة</a><a href="#trend">سلسلة زمنية</a><a href="#ports">تفاصيل الموانئ</a><a href="#audit">مقارنة بالرسمي</a><a href="#unctad">مؤشرات UNCTAD</a><a href="#method">منهجية</a><a href="#annex">جداول</a>
+  </nav>
 
-<main class="wrap">
-  <div class="head"><div>
-    <p class="eyebrow">نداءات مرئية بإشارات AIS · اللاذقية · بانياس · طرطوس</p>
-    <h1>كم سفينة ترى الإشارة على الساحل السوري؟</h1>
-    <p class="lede">وحدة رصد لحركة الموانئ الثلاثة من إشارات
-    <b>AIS — نظام التعريف الآلي للسفن</b>: إشارات تبثّها السفينة بهويتها
-    وموقعها وتلتقطها محطات وأقمار، فترى السفنَ المُرسِلة فقط.
-    المؤشر يقيس <b>ما تراه الإشارة</b> — لا الحركة الفعلية ولا التجارة —
-    والفجوة عن الأرقام الرسمية منشورة لا مخفية.</p>
-    <p class="sub2">آخر تحديث: سُحبت البيانات في <span dir="ltr">2026-12-23</span>
-    وأحدث يوم رصد فيها <span dir="ltr">2026-12-18</span>؛ مصدر
-    PortWatch يتأخر عادةً نحو خمسة أيام عن اليوم، والتحديث التالي أسبوعي
-    كل اثنين — فالفارق تأخّر مصدر، لا تجمّد.</p>
-  </div></div>
-
-  <div class="kpis">
-    <div class="kpi hot"><div class="n">1,260</div>
-      <div class="l">نداء مرئي في 2026 حتى <span dir="ltr">2026-12-18</span></div></div>
-    <div class="kpi"><div class="n" dir="ltr">+60.5%</div>
-      <div class="l">مقابل نفس الفترة من 2025 حتى <span dir="ltr">2025-12-18</span> (785 نداء) — مقارنة متماثلة الفترة؛ 2025 كاملة 815</div><div class="l stab">مقارنة تموز–تشرين الثاني (أشهر كاملة): <b dir="ltr">+22.7%</b> تموز–تشرين الثاني 2026 مقابل 2025 (606 مقابل 494 نداء، أشهر كاملة)</div><div class="l caveat">⚠ تحذير تغطية: رقم العنوان أعلاه يقارن بسنة أساس (2025) صعد فيها رصد AIS داخل السنة نفسها، فيخلط نمواً مرئياً بانكشاف تغطية AIS بنسب غير معروفة — لا يُقرأ نمواً فعلياً وحده؛ مقارنة الأشهر الكاملة أعلاه أقل تلوثاً بصعود التغطية وهي الأقرب للنمو المرئي.</div></div>
-    <div class="kpi"><div class="n">180</div>
-      <div class="l">نداء مرئي في 2024 (سنة كاملة)</div></div>
-    <div class="kpi"><div class="n">8,727</div>
-      <div class="l">صف يومي في المصدر منذ 2019 — يُنشر مجمّعاً فقط</div></div>
+  <div class="titleband">
+  <p class="eyebrow">IMF PORTWATCH · بيانات AIS</p>
+  <h1>النداءات المرئية في موانئ سوريا، 2019–2026</h1>
+  <p class="subtitle">حتى 18 كانون الأول 2026 بلغ مجموع النداءات المسجلة بإشارات AIS في اللاذقية وبانياس وطرطوس 1,260 نداءً. الرقم أعلى بكثير من مستويات 2025، غير أن تغطية AIS اتسعت خلال تلك السنة، فالمقارنة السنوية ليست نظيفة. وفي بانياس غابت الناقلات عن البيانات تماماً.</p>
+  <div class="byline">
+    <span>المصدر الأساسي: <b>IMF PortWatch</b></span>
+    <span>البيانات حتى <b>2026-12-18</b></span>
+    <span><b>8,727</b> صفاً يومياً عند المصدر منذ 2019-01-01</span>
+    <span>المنشور هنا: <b>تجميعات شهرية وسنوية</b> فقط</span>
+  </div>
+  <p class="disclaimer">النداء المرئي ليس إحصاءً كاملاً لدخول السفن، ولا يقيس قيمة الشحن أو وزنه. تصميم الصفحة مستوحى من تقارير البنك الدولي؛ ليست منشوراً صادراً عنه ولا تحمل شعاره.</p>
   </div>
 
-  <div class="console">
-    <aside class="panel" aria-label="قائمة الموانئ">
-      <h2>الموانئ</h2><p class="sub">اختر ميناءً لتفصيله على الخريطة واللوحة</p>
-      <button type="button" class="port-row" data-select="port26"
-  aria-pressed="true">
-  <span class="pr-head"><span class="pr-dot" style="background:#2dd4bf"></span>
-    <span class="pr-name">اللاذقية</span><span class="pr-latin">LATAKIA</span><span class="pr-status">مرصود</span></span>
-  <span class="pr-num">501</span>
-  <span class="pr-unit">نداء مرئي في 2026 حتى الآن</span>
-  <span class="pr-delta" style="color:#2dd4bf"><span dir="ltr">+80%</span> <span>مقابل نفس الفترة من 2025 حتى 2025-12-18 (278)</span></span>
-  <svg class="spark" viewBox="0 0 150 42" role="img" aria-label="اتجاه سنوي"><polygon points="4,40 4.0,24.5 24.3,23.8 44.6,25.2 64.9,27.3 85.1,30.3 105.4,30.1 125.7,19.3 146.0,6.0 146,40" fill="#2dd4bf" opacity="0.13"/><polyline points="4.0,24.5 24.3,23.8 44.6,25.2 64.9,27.3 85.1,30.3 105.4,30.1 125.7,19.3 146.0,6.0" fill="none" stroke="#2dd4bf" stroke-width="2"/><circle cx="4.0" cy="24.5" r="2.2" fill="#2dd4bf"><title>2019: 212</title></circle><circle cx="24.3" cy="23.8" r="2.2" fill="#2dd4bf"><title>2020: 223</title></circle><circle cx="44.6" cy="25.2" r="2.2" fill="#2dd4bf"><title>2021: 200</title></circle><circle cx="64.9" cy="27.3" r="2.2" fill="#2dd4bf"><title>2022: 168</title></circle><circle cx="85.1" cy="30.3" r="2.2" fill="#2dd4bf"><title>2023: 120</title></circle><circle cx="105.4" cy="30.1" r="2.2" fill="#2dd4bf"><title>2024: 123</title></circle><circle cx="125.7" cy="19.3" r="2.2" fill="#2dd4bf"><title>2025: 293</title></circle><circle cx="146.0" cy="6.0" r="2.2" fill="#2dd4bf"><title>2026: 501</title></circle></svg><span class="spark-years"><span>2019</span><span>2026</span></span>
-  <span class="pr-meta">أكثر الأنواع رصداً: <b>حاويات</b> — 241 نداء مرئي</span>
-</button><button type="button" class="port-row" data-select="port2228"
-  aria-pressed="false">
-  <span class="pr-head"><span class="pr-dot" style="background:#f0b35e"></span>
-    <span class="pr-name">بانياس</span><span class="pr-latin">BANIYAS</span><span class="pr-status warn">ناقلات غير مرئية</span></span>
-  <span class="pr-num">32</span>
-  <span class="pr-unit">نداء مرئي في 2026 حتى الآن</span>
-  <span class="pr-delta" style="color:#f0b35e"><span dir="ltr">+39%</span> <span>مقابل نفس الفترة من 2025 حتى 2025-12-18 (23)</span></span>
-  <svg class="spark" viewBox="0 0 150 42" role="img" aria-label="اتجاه سنوي"><polygon points="4,40 4.0,38.0 24.3,38.0 44.6,38.0 64.9,38.0 85.1,38.0 105.4,37.0 125.7,15.0 146.0,6.0 146,40" fill="#f0b35e" opacity="0.13"/><polyline points="4.0,38.0 24.3,38.0 44.6,38.0 64.9,38.0 85.1,38.0 105.4,37.0 125.7,15.0 146.0,6.0" fill="none" stroke="#f0b35e" stroke-width="2"/><circle cx="4.0" cy="38.0" r="2.2" fill="#f0b35e"><title>2019: 0</title></circle><circle cx="24.3" cy="38.0" r="2.2" fill="#f0b35e"><title>2020: 0</title></circle><circle cx="44.6" cy="38.0" r="2.2" fill="#f0b35e"><title>2021: 0</title></circle><circle cx="64.9" cy="38.0" r="2.2" fill="#f0b35e"><title>2022: 0</title></circle><circle cx="85.1" cy="38.0" r="2.2" fill="#f0b35e"><title>2023: 0</title></circle><circle cx="105.4" cy="37.0" r="2.2" fill="#f0b35e"><title>2024: 1</title></circle><circle cx="125.7" cy="15.0" r="2.2" fill="#f0b35e"><title>2025: 23</title></circle><circle cx="146.0" cy="6.0" r="2.2" fill="#f0b35e"><title>2026: 32</title></circle></svg><span class="spark-years"><span>2019</span><span>2026</span></span>
-  <span class="pr-meta">⚠ من البقايا المرئية فقط (الناقلات الرسمية غير مرئية) — أكثر الأنواع رصداً: <b>بضائع عامة</b> — 31 نداء مرئي</span>
-</button><button type="button" class="port-row" data-select="port2227"
-  aria-pressed="false">
-  <span class="pr-head"><span class="pr-dot" style="background:#38bdf8"></span>
-    <span class="pr-name">طرطوس</span><span class="pr-latin">TARTUS</span><span class="pr-status">مرصود</span></span>
-  <span class="pr-num">727</span>
-  <span class="pr-unit">نداء مرئي في 2026 حتى الآن</span>
-  <span class="pr-delta" style="color:#38bdf8"><span dir="ltr">+50%</span> <span>مقابل نفس الفترة من 2025 حتى 2025-12-18 (484)</span></span>
-  <svg class="spark" viewBox="0 0 150 42" role="img" aria-label="اتجاه سنوي"><polygon points="4,40 4.0,35.9 24.3,36.0 44.6,35.4 64.9,35.9 85.1,36.3 105.4,35.5 125.7,16.0 146.0,6.0 146,40" fill="#38bdf8" opacity="0.13"/><polyline points="4.0,35.9 24.3,36.0 44.6,35.4 64.9,35.9 85.1,36.3 105.4,35.5 125.7,16.0 146.0,6.0" fill="none" stroke="#38bdf8" stroke-width="2"/><circle cx="4.0" cy="35.9" r="2.2" fill="#38bdf8"><title>2019: 47</title></circle><circle cx="24.3" cy="36.0" r="2.2" fill="#38bdf8"><title>2020: 46</title></circle><circle cx="44.6" cy="35.4" r="2.2" fill="#38bdf8"><title>2021: 59</title></circle><circle cx="64.9" cy="35.9" r="2.2" fill="#38bdf8"><title>2022: 47</title></circle><circle cx="85.1" cy="36.3" r="2.2" fill="#38bdf8"><title>2023: 38</title></circle><circle cx="105.4" cy="35.5" r="2.2" fill="#38bdf8"><title>2024: 56</title></circle><circle cx="125.7" cy="16.0" r="2.2" fill="#38bdf8"><title>2025: 499</title></circle><circle cx="146.0" cy="6.0" r="2.2" fill="#38bdf8"><title>2026: 727</title></circle></svg><span class="spark-years"><span>2019</span><span>2026</span></span>
-  <span class="pr-meta">أكثر الأنواع رصداً: <b>بضائع عامة</b> — 401 نداء مرئي</span>
-</button>
-    </aside>
-    <div class="panel map-panel"><div class="map-head"><h2>الساحل السوري</h2><span>رصد AIS فضائي</span></div><div class="realmap" role="img"
-      aria-label="خريطة قمرية Sentinel-2 للساحل السوري ومواقع موانئ اللاذقية وبانياس وطرطوس">
-  <img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/201/306.jpg" style="left:-1.627%;top:-11.232%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/202/306.jpg" style="left:-1.627%;top:31.012%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/203/306.jpg" style="left:-1.627%;top:73.257%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/201/307.jpg" style="left:46.533%;top:-11.232%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/202/307.jpg" style="left:46.533%;top:31.012%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/203/307.jpg" style="left:46.533%;top:73.257%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/201/308.jpg" style="left:94.692%;top:-11.232%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/202/308.jpg" style="left:94.692%;top:31.012%;width:48.159%;height:42.245%"><img class="tile" alt="" loading="eager" src="https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/9/203/308.jpg" style="left:94.692%;top:73.257%;width:48.159%;height:42.245%">
-  <div class="map-fallback" hidden>تعذّر تحميل بلاطات الخريطة القمرية — النقاط في مواقعها الحقيقية على خلفية داكنة.</div>
-  <div class="map-port" data-port="port26" style="left:40.07%;top:26.34%">
-  <span class="ring" style="width:70px;height:70px;border-color:#2dd4bf;background:#2dd4bf22"></span>
-  <span class="pin" style="background:#2dd4bf"></span></div>
-<div class="map-label" data-port="port26" style="left:40.07%;top:26.34%">
-  <b>اللاذقية</b><span style="color:#2dd4bf">501</span><small>نداء مرئي 2026</small></div><div class="map-port" data-port="port2228" style="left:50.68%;top:49.84%">
-  <span class="ring dashed" style="width:20px;height:20px;border-color:#f0b35e;background:#f0b35e22"></span>
-  <span class="pin" style="background:#f0b35e"></span></div>
-<div class="map-label" data-port="port2228" style="left:50.68%;top:49.84%">
-  <b>بانياس</b><span style="color:#f0b35e">32</span><small>نداء مرئي 2026</small></div><div class="map-port" data-port="port2227" style="left:46.58%;top:71.27%">
-  <span class="ring" style="width:84px;height:84px;border-color:#38bdf8;background:#38bdf822"></span>
-  <span class="pin" style="background:#38bdf8"></span></div>
-<div class="map-label" data-port="port2227" style="left:46.58%;top:71.27%">
-  <b>طرطوس</b><span style="color:#38bdf8">727</span><small>نداء مرئي 2026</small></div>
-  <div class="map-attr"><a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+  <div class="grid">
+  <main>
+    <section id="summary">
+      <h2><span class="sec-no">١.</span> ملخص</h2>
+      <p class="lede">سجّلت بيانات AIS <b>1,260 نداءً</b> في الموانئ الثلاثة حتى 18 كانون الأول 2026، مقابل 180 نداءً في عام 2024 بأكمله. لا يجوز عزو الفرق كله إلى نمو الحركة: تغطية AIS توسّعت خلال 2025، فدخلت في العدّ سفن كانت تمرّ سابقاً من دون أن تظهر. لذلك تُعرض مقارنتان للنمو بدل رقم واحد، وتُقارن النتائج بالأرقام الرسمية في القسم ٦.</p>
+      <ol class="findings">
+        <li><b>مقارنتان للنمو.</b> ‏+60.5% عند مقارنة الفترة نفسها من السنتين (1,260 مقابل 785 حتى 18 كانون الأول؛ وبلغ مجموع 2025 كاملة 815). أما أشهر تموز–تشرين الثاني وحدها فتعطي +22.7% (606 مقابل 494). المقارنة الثانية تستبعد أشهر 2025 الأولى، حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك.</li>
+        <li><b>طرطوس: 727 نداءً.</b> يمثّل ذلك 57.7% من مجموع 2026 المرئي، مقابل 56 نداءً فقط في 2024. بدأ رصد الميناء يتحسّن في 2025، لذا لا يمكن فصل أثر التغطية عن تغيّر الحركة الفعلية في هذه القفزة.</li>
+        <li><b>اللاذقية والحاويات.</b> بلغ المجموع 501 نداء، منها 241 لسفن حاويات، أي 48.1% من نداءات الميناء المرئية.</li>
+        <li><b>بانياس: صفر ناقلات.</b> لم يتجاوز المجموع المرئي 32 نداءً، ولم تظهر أي ناقلة: <b>0 من 381</b> في الأرقام الرسمية لفترة المقارنة. الغياب هنا غياب إشارة — الناقلات مطفأة أو غير ملتقطة — ولا يدل على توقف الإمداد.</li>
+        <li><b>فجوة مقابل الرسمي.</b> في اللاذقية وطرطوس معاً، عادلت النداءات المرئية في النصف الأول من 2026 نسبة 62.4% من الرقم الرسمي (590 من 945).</li>
+      </ol><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، لأن التغطية صعدت داخل 2025؛ لذلك تُعرض مقارنة تموز–تشرين الثاني (أشهر كاملة) بجانبها، من دون ادعاء أن التغطية ثبتت.</p>
+    </section>
 
-</div><div class="map-foot"><span>مساحة الحلقة تقارب نسبة النداءات المرئية 2026 (حد أدنى للرؤية)؛ الرقم في البطاقة هو المرجع</span><span>بانياس: حلقة متقطعة = ناقلات غير مرئية، تغطية شديدة النقص</span></div></div>
-    <aside class="panel" aria-label="تفصيل الميناء المختار"><div class="detail" data-detail="port26">
-  <h2>اللاذقية <span class="pr-latin">LATAKIA</span></h2>
-  <p class="sub">تفصيل 2026 — اضغط ميناءً في القائمة للتبديل</p>
-  <div class="detail-row"><span class="k">نداءات مرئية 2026 <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></span><span class="v">501</span></div>
-  <div class="detail-row"><span class="k">حصته من المرئي على الساحل</span><span class="v">39.8%</span></div>
-  <div class="detail-row"><span class="k">آخر شهر (2026-12) <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></span><span class="v">21 نداء</span></div>
-  <div class="detail-row"><span class="k">نداءات مرئية 2025 (سنة كاملة)</span><span class="v">293</span></div>
-  <p class="tbl-note">الحصة من مجموع المرئي بـAIS على الساحل، لا من الحركة الفعلية؛
-  مقرّبة إلى عُشر نقطة مئوية وقد لا يجمع مجموعها 100% تماماً بسبب التقريب.
-  </p>
-  <div class="types"><p class="sub">حسب نوع السفينة المرئية — 2026</p><div class="typebar"><span>حاويات</span><span class="track"><span class="fill" style="display:block;width:100%;background:#2dd4bf"></span></span><span class="v">241</span></div><div class="typebar"><span>بضائع عامة</span><span class="track"><span class="fill" style="display:block;width:66%;background:#2dd4bf"></span></span><span class="v">159</span></div><div class="typebar"><span>سائب جاف</span><span class="track"><span class="fill" style="display:block;width:29%;background:#2dd4bf"></span></span><span class="v">71</span></div><div class="typebar"><span>دحرجة</span><span class="track"><span class="fill" style="display:block;width:10%;background:#2dd4bf"></span></span><span class="v">24</span></div><div class="typebar"><span>ناقلات</span><span class="track"><span class="fill" style="display:block;width:2%;background:#2dd4bf"></span></span><span class="v">6</span></div></div>
-</div><div class="detail" data-detail="port2228" hidden>
-  <h2>بانياس <span class="pr-latin">BANIYAS</span></h2>
-  <p class="sub">تفصيل 2026 — اضغط ميناءً في القائمة للتبديل</p>
-  <div class="detail-row"><span class="k">نداءات مرئية 2026 <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></span><span class="v">32</span></div>
-  <div class="detail-row"><span class="k">حصته من المرئي على الساحل</span><span class="v">2.5%</span></div>
-  <div class="detail-row"><span class="k">آخر شهر (2026-12) <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></span><span class="v">0 نداء</span></div>
-  <div class="detail-row"><span class="k">نداءات مرئية 2025 (سنة كاملة)</span><span class="v">23</span></div>
-  <p class="tbl-note">الحصة من مجموع المرئي بـAIS على الساحل، لا من الحركة الفعلية؛
-  مقرّبة إلى عُشر نقطة مئوية وقد لا يجمع مجموعها 100% تماماً بسبب التقريب.
-  ⚠ بانياس: الناقلات الرسمية غير مرئية في AIS (0 من 381 في تدقيق الفجوة)، فالنوع والحصة يصفان البقايا المرئية لا الميناء.</p>
-  <div class="types"><p class="sub">حسب نوع السفينة المرئية — 2026</p><div class="typebar"><span>بضائع عامة</span><span class="track"><span class="fill" style="display:block;width:100%;background:#f0b35e"></span></span><span class="v">31</span></div><div class="typebar"><span>حاويات</span><span class="track"><span class="fill" style="display:block;width:3%;background:#f0b35e"></span></span><span class="v">1</span></div><div class="typebar"><span>سائب جاف</span><span class="track"><span class="fill" style="display:block;width:0%;background:#f0b35e"></span></span><span class="v">0</span></div><div class="typebar"><span>ناقلات</span><span class="track"><span class="fill" style="display:block;width:0%;background:#f0b35e"></span></span><span class="v">0</span></div><div class="typebar"><span>دحرجة</span><span class="track"><span class="fill" style="display:block;width:0%;background:#f0b35e"></span></span><span class="v">0</span></div></div>
-</div><div class="detail" data-detail="port2227" hidden>
-  <h2>طرطوس <span class="pr-latin">TARTUS</span></h2>
-  <p class="sub">تفصيل 2026 — اضغط ميناءً في القائمة للتبديل</p>
-  <div class="detail-row"><span class="k">نداءات مرئية 2026 <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></span><span class="v">727</span></div>
-  <div class="detail-row"><span class="k">حصته من المرئي على الساحل</span><span class="v">57.7%</span></div>
-  <div class="detail-row"><span class="k">آخر شهر (2026-12) <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></span><span class="v">26 نداء</span></div>
-  <div class="detail-row"><span class="k">نداءات مرئية 2025 (سنة كاملة)</span><span class="v">499</span></div>
-  <p class="tbl-note">الحصة من مجموع المرئي بـAIS على الساحل، لا من الحركة الفعلية؛
-  مقرّبة إلى عُشر نقطة مئوية وقد لا يجمع مجموعها 100% تماماً بسبب التقريب.
-  </p>
-  <div class="types"><p class="sub">حسب نوع السفينة المرئية — 2026</p><div class="typebar"><span>بضائع عامة</span><span class="track"><span class="fill" style="display:block;width:100%;background:#38bdf8"></span></span><span class="v">401</span></div><div class="typebar"><span>سائب جاف</span><span class="track"><span class="fill" style="display:block;width:62%;background:#38bdf8"></span></span><span class="v">249</span></div><div class="typebar"><span>حاويات</span><span class="track"><span class="fill" style="display:block;width:12%;background:#38bdf8"></span></span><span class="v">48</span></div><div class="typebar"><span>ناقلات</span><span class="track"><span class="fill" style="display:block;width:6%;background:#38bdf8"></span></span><span class="v">26</span></div><div class="typebar"><span>دحرجة</span><span class="track"><span class="fill" style="display:block;width:1%;background:#38bdf8"></span></span><span class="v">3</span></div></div>
-</div></aside>
+    <section id="numbers">
+      <h2><span class="sec-no">٢.</span> أرقام أساسية</h2>
+      <p>آخر قيمة متاحة لكل مؤشر، مع مساره منذ 2019. قيم 2026 جزئية في جميع الصفوف: حتى 18 كانون الأول فقط.</p>
+      <div class="tbl-wrap"><table class="btn-table" id="btnTable">
+        <thead><tr><th>المؤشر</th><th>آخر قيمة</th><th>2019–2026</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="src"><b>المصدر:</b> IMF PortWatch؛ التجميع للمشروع. <b>ملاحظة:</b> «مرئي» تعني أن AIS التقطت النداء. الصفر يعني غياب الالتقاط، لا خلوّ الميناء.</p>
+    </section>
+
+    <section id="map">
+      <h2><span class="sec-no">٣.</span> الموانئ الثلاثة</h2>
+      <figure>
+        <p class="fig-title"><span class="fig-no">الشكل ١ •</span> النداءات المرئية بحسب الميناء، 2024–2026</p>
+        <p class="fig-sub">مساحة الدائرة تتناسب مع عدد النداءات المرئية؛ الرقم المكتوب هو المرجع. دائرة بانياس فارغة ومتقطعة لأن ناقلاته لا تظهر في البيانات.</p>
+        <div class="controls" role="group" aria-label="اختيار سنة الخريطة">
+          <button type="button" data-year="2024" aria-pressed="false">2024</button>
+          <button type="button" data-year="2025" aria-pressed="false">2025</button>
+          <button type="button" data-year="2026" aria-pressed="true">2026 (حتى 12-18)</button>
+        </div>
+        <div class="map-frame"><svg class="chart" id="mapSvg" viewBox="0 0 860 560" role="img" aria-label="خريطة الساحل السوري: اللاذقية وبانياس وطرطوس وعدد النداءات المرئية في كل ميناء"></svg></div>
+        <p class="readout" id="mapReadout" aria-live="polite"></p>
+        <p class="src"><b>المصدر:</b> IMF PortWatch. <b>ملاحظة:</b> خط الساحل مبسّط لغرض العرض، وليس حداً رسمياً ولا صالحاً للملاحة. مواقع الموانئ تقريبية، وللدائرة حدّ أدنى للحجم حتى تبقى مقروءة.</p>
+      </figure>
+    </section>
+
+    <section id="trend">
+      <h2><span class="sec-no">٤.</span> السلسلة الزمنية</h2>
+      <p>لم يتجاوز مجموع 2024 المرئي 180 نداءً على الساحل كله، ثم بلغ 815 في 2025. لكن التغطية توسّعت خلال 2025 نفسها، من رصد ضعيف في أشهرها الأولى إلى رصد أوسع لاحقاً، فأي مقارنة تعبر تلك السنة تخلط بين زيادة الحركة وزيادة الظهور في البيانات. اللوحة (ب) تعرض هذا التحوّل شهراً بشهر.</p>
+      <figure>
+        <p class="fig-title"><span class="fig-no">الشكل ٢ •</span> النداءات المرئية، 2019–2026</p>
+        <p class="panel-label">أ. المجموع السنوي بحسب الميناء</p>
+        <p class="panel-sub">نداءات مرئية في السنة؛ 2026 حتى 18 كانون الأول</p>
+        <svg class="chart" id="yearChart" viewBox="0 0 860 340" role="img" aria-label="أعمدة سنوية للنداءات المرئية حسب الميناء"></svg>
+        <p class="panel-label">ب. المجموع الشهري منذ 2024</p>
+        <p class="panel-sub">أعمدة مكدّسة بحسب الميناء؛ الشهر الأخير جزئي حتى 2026-12-18. النقر على اسم ميناء يخفيه أو يعيده.</p>
+        <div class="legend" id="monthLegend"></div>
+        <svg class="chart" id="monthChart" viewBox="0 0 860 320" role="img" aria-label="أعمدة شهرية مكدسة للنداءات المرئية منذ 2024"></svg>
+        <p class="readout" id="monthReadout" aria-live="polite">مرّر المؤشر فوق عمود لعرض تفاصيل الشهر.</p>
+        <p class="src"><b>المصدر:</b> IMF PortWatch؛ التجميع للمشروع. <b>ملاحظة:</b> حضور بانياس ضئيل في اللوحتين لأن ناقلاته مطفأة الإشارة في الغالب (القسم ٦). الميناء مُبقى في الرسم رغم ذلك.</p>
+      </figure>
+    </section>
+
+    <section id="ports">
+      <h2><span class="sec-no">٥.</span> تفاصيل الموانئ</h2>
+      <p>الحصص محسوبة من مجموع النداءات المرئية على الساحل، لا من الحركة الفعلية الكاملة، وهي غير معروفة.</p>
+      <div class="port-tabs" role="tablist" aria-label="اختيار الميناء" id="portTabs"></div>
+      <div class="port-detail" id="portDetail" role="tabpanel"></div>
+      <p class="src"><b>المصدر:</b> IMF PortWatch. <b>ملاحظة:</b> حصص الأنواع محسوبة من النداءات المرئية فقط ومقرّبة إلى عُشر نقطة مئوية؛ قد لا تجمع 100% تماماً.</p>
+    <p class="note">حصة كل ميناء هي حصته من المرئي على الساحل، لا من الحركة الفعلية؛ وقد لا تجمع الحصص 100% بسبب التقريب.</p></section>
+
+    <section id="audit">
+      <h2><span class="sec-no">٦.</span> المقارنة مع الأرقام الرسمية</h2>
+      <p>أرقام هيئة الموانئ، كما تنشرها SANA، أعلى بكثير من النداءات الملتقطة بـ AIS. المؤشر إذاً مقياس لاتجاه الحركة المرئية، وليس بديلاً عن العدد الرسمي.</p>
+      <figure>
+        <p class="fig-title"><span class="fig-no">الشكل ٣ •</span> الرسمي والمرئي بـ AIS</p>
+        <p class="fig-sub">سفن أو ناقلات بحسب فترة المقارنة؛ النسبة هي المرئي مقسوماً على الرسمي</p>
+        <svg class="chart" id="auditChart" viewBox="0 0 860 300" role="img" aria-label="الأرقام الرسمية مقابل النداءات المرئية بـ AIS في ثلاث فترات مقارنة"></svg>
+        <p class="src"><b>المصدر:</b> هيئة الموانئ عبر SANA (الرسمي)، وIMF PortWatch (المرئي). <b>ملاحظة:</b> مقارنة بانياس ناقلة بناقلة، ونتيجتها صفر. ظهرت هناك 55 نداءً لأنواع أخرى في الفترة نفسها، وهي خارج هذه المقارنة.</p>
+      </figure>
+      <div class="tbl-wrap"><table class="tbl" id="auditTable">
+        <caption><span class="fig-no">الجدول ١ •</span> التغطية بحسب فترة المقارنة</caption>
+        <thead><tr><th>الفترة</th><th>رسمي</th><th>مرئي بـ AIS</th><th>التغطية</th><th>ملاحظة</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+
+    <section id="unctad">
+      <h2><span class="sec-no">٧.</span> مؤشرات ربط الحاويات (UNCTAD)</h2>
+      <p>تنشر UNCTAD مؤشرين ربعيين لخطوط الحاويات المنتظمة: LSCI لسوريا وPLSCI لكل ميناء، استناداً إلى جداول MDS Transmodal، وهي مصدر مختلف تماماً عن إشارات AIS. يقتصران على الحاويات، ولا تصح مقارنة قيمة البلد بقيمة الميناء مباشرة. آخر ربع متاح هو الربع الثالث من 2026، أي أقدم قليلاً من بيانات AIS.</p>
+      <figure>
+        <p class="fig-title"><span class="fig-no">الشكل ٤ •</span> LSCI وPLSCI، 2019–2026</p>
+        <p class="fig-sub">الربع الثالث 2026: سوريا 40.1 (المرتبة 97 عالمياً)، اللاذقية 91.5، طرطوس 37.7. لا خطوط حاويات منتظمة لبانياس.</p>
+        <div class="legend" id="unctadLegend"></div>
+        <svg class="chart" id="unctadChart" viewBox="0 0 860 340" role="img" aria-label="خطوط مؤشرات ربط الحاويات UNCTAD منذ 2019"></svg>
+        <p class="readout" id="unctadReadout" aria-live="polite">مرّر المؤشر قرب خط لعرض قيمة الربع.</p>
+        <p class="src"><b>المصدر:</b> UNCTADstat (US.LSCI وUS.PLSCI؛ بيانات MDS Transmodal)، بترخيص CC BY 3.0 IGO. سُحبت البيانات في 2026-12-23. <b>ملاحظة:</b> لا بيانات لطرطوس في النصف الثاني من 2021، وينقطع خطه عند تلك الفترة.</p>
+      </figure>
+      <p>UNCTAD مصدر مختلف النطاق: ربعي ويخص الحاويات فقط، وليس شاهداً ثانياً مستقلاً على مجموع نداءات AIS. المصدر: مركز بيانات الأمم المتحدة للتجارة والتنمية.</p><p><b>مقارنة الاتجاهين.</b> على أساس سنوي يتقارب المصدران: ارتفع LSCI سوريا 79.7% وارتفعت نداءات سفن الحاويات المرئية على الساحل 63.6%؛ وفي اللاذقية بلغت النسبتان 88.6% و80.5%. طرطوس استثناء: تراجع مؤشره 11.9% بينما زادت نداءات الحاويات المرئية 14.3%، على قاعدة صغيرة. أما التغير من ربع إلى ربع فيختلف بين المصدرين في الحالات الثلاث. جداول الخطوط المنتظمة شيء، والنداءات المحققة شيء آخر، ولا يقيس أيٌّ منهما الشحن ذاته. الاتجاه السنوي إذاً مدعوم من مصدرين، من دون أن يرقى ذلك إلى تأكيد كامل.</p>
+    </section>
+
+    <section id="method">
+      <h2><span class="sec-no">٨.</span> المنهجية وحدود المؤشر</h2>
+      <div class="cols2">
+        <div><h3>نطاق القياس</h3><ul>
+          <li>نداءات ملتقطة بـ AIS، بحسب الميناء ونوع السفينة. المصدر يومي منذ 2019؛ المنشور هنا تجميعات شهرية وسنوية وأرقام مشتقة، لا الصفوف اليومية.</li>
+          <li>اتجاه الحركة المرئية عبر الزمن، بسلسلة مستقلة لكل ميناء.</li>
+          <li>تقديرات لحجوم الاستيراد والتصدير من نموذج IMF القائم على تغيّر غاطس السفينة. تقديرات نموذجية، لا أوزان مقاسة على الرصيف.</li>
+        </ul></div>
+        <div><h3>خارج النطاق</h3><ul>
+          <li>قيمة البضائع أو وزنها الفعلي أو تركيبها.</li>
+          <li>السفن مطفأة الإشارة، وهي كثيرة؛ ناقلات بانياس أوضح حالة.</li>
+          <li>التجارة البرية والاستهلاك المحلي وأي نشاط عسكري.</li>
+        </ul></div>
+      </div>
+      <p>تُقرَّب الأطنان لكل نداء إلى عُشر ألف طن؛ الرقم الشهري متقلب ويتبع تركيبة أنواع السفن في ذلك الشهر، ودقة أعلى من ذلك مضللة. كذلك لا يصلح إيقاع ظهور الناقلات مقياساً للإمداد: عرض الفجوات المغلقة وحدها يُخفي الفجوة المفتوحة منذ آخر ظهور، لذلك يُعرضان معاً في جدول الملحق.</p>
+    </section>
+
+    <section id="annex">
+      <h2><span class="sec-no">٩.</span> ملحق الجداول</h2>
+      <p>البيانات المعروضة في الأشكال، بصيغة جدولية للتحقق وإعادة الاستخدام.</p>
+      <div class="tbl-wrap"><table class="tbl" id="yearTable">
+        <caption><span class="fig-no">الجدول ٢ •</span> النداءات المرئية سنوياً</caption>
+        <thead><tr><th>السنة</th><th>اللاذقية</th><th>بانياس</th><th>طرطوس</th><th>المجموع</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="note">الصفر يعني غياب الالتقاط بـ AIS، لا توقف الميناء. صف السنة الأخيرة جزئي حتى 2026-12-18 ولا يقارن بسنة كاملة.</p>
+      <div class="tbl-wrap"><table class="tbl" id="derivedTable">
+        <caption><span class="fig-no">الجدول ٣ •</span> مؤشرات مشتقة بحسب الميناء، حتى 2026-12-18</caption>
+        <thead><tr><th>الميناء</th><th>نداءات 2026</th><th>النوع الأكبر</th><th>أطنان تقديرية لكل نداء</th><th>آخر 13 أسبوعاً مقابل الفترة نفسها قبل 52 أسبوعاً</th><th>ظهور الناقلات</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="note">نافذة الأسابيع الثلاثة عشر: 2026-09-19 إلى 2026-12-18، مقابل الفترة نفسها قبل 52 أسبوعاً بالضبط (2025-09-20 إلى 2025-12-19)؛ 91 يوماً في الحالتين. بلغ مجموع الساحل 338 نداءً مقابل 247، أي نحو 37% أكثر، وقد يعكس جزء من الفرق تغيّر التغطية لا الحركة. أطنان بانياس الشهرية مضاعفات لرقم تقريبي واحد قدره 1,144 طناً، فهي أخشن من أرقام الميناءين الآخرين.</p>
+    </section>
+  </main>
+
+  <aside class="rail">
+    <h3>إطار ١ · بانياس</h3>
+    <div class="box">
+      <h4>ناقلات خارج الرصد</h4>
+      <p>ناقلات بانياس مطفأة الإشارة في الغالب: من أصل <b>381 ناقلة</b> في الأرقام الرسمية لفترة المقارنة (310 للاستيراد و71 للتصدير) لم تظهر أي واحدة في بيانات AIS.</p>
+      <p>أرقام بانياس في هذه الصفحة مقصورة على ما ظهر فعلاً: 32 نداءً في 2026، معظمها سفن بضائع عامة. لا تصف هذه الأرقام الميناء، وغياب الإشارة لا يعني غياب الإمداد.</p>
+    </div>
+    <h3>تعريفات</h3>
+    <ul>
+      <li><b>AIS (نظام التعريف الآلي للسفن):</b> نظام تعريف تلقائي تبثّ فيه السفينة هويتها وموقعها، وتلتقطه الأقمار الصناعية.</li>
+      <li><b>نداء مرئي:</b> زيارة سفينة للميناء سجّلتها بيانات IMF PortWatch عبر AIS.</li>
+      <li><b>LSCI:</b> مؤشر اتصال خطوط الشحن البحري للحاويات LSCI على مستوى البلد.</li><li><b>PLSCI:</b> المؤشر نفسه على مستوى الميناء PLSCI.</li>
+    </ul>
+    <h3 style="margin-top:26px">المصادر</h3>
+    <p class="src-list">
+      IMF PortWatch — portwatch.imf.org<br>
+      هيئة الموانئ عبر SANA (الأرقام الرسمية)<br>
+      UNCTADstat US.LSCI / US.PLSCI (CC BY 3.0 IGO)<br>
+      سُحبت البيانات في 2026-12-23؛ تغطي حتى 2026-12-18
+    </p>
+    <h3 style="margin-top:26px">إعادة الاستخدام</h3>
+    <p class="src-list">المنشور تجميعات شهرية وسنوية وأرقام مشتقة؛ البيانات اليومية الخام لا يُعاد نشرها. إعادة الاستخدام خاضعة لشروط IMF، والاستخدام التجاري يتطلب إذناً مسبقاً عبر copyright@imf.org. بيانات IMF ليست مرخّصة CC BY.</p>
+  </aside>
   </div>
 
-  <section aria-labelledby="monthly-h">
-    <h2 class="sec" id="monthly-h">الحركة الشهرية منذ 2024</h2>
-    <p class="sub2">نداءات مرئية بـAIS كل شهر، مكدّسة حسب الميناء. اضغط اسم ميناء لإخفائه أو إظهاره.</p>
-    <div class="panel"><div class="legend"><button type="button" data-toggle="port26" aria-pressed="true"><span class="dot" style="background:#2dd4bf"></span>اللاذقية</button><button type="button" data-toggle="port2228" aria-pressed="true"><span class="dot" style="background:#f0b35e"></span>بانياس</button><button type="button" data-toggle="port2227" aria-pressed="true"><span class="dot" style="background:#38bdf8"></span>طرطوس</button></div><svg class="chart" viewBox="0 0 1080 340" role="img" aria-label="نداءات شهرية مرئية بإشارات AIS منذ 2024"><line x1="52" y1="296.0" x2="1066" y2="296.0" class="grid"/><text x="43" y="300.0" text-anchor="end" class="axis">0</text><line x1="52" y1="226.0" x2="1066" y2="226.0" class="grid"/><text x="43" y="230.0" text-anchor="end" class="axis">40</text><line x1="52" y1="156.0" x2="1066" y2="156.0" class="grid"/><text x="43" y="160.0" text-anchor="end" class="axis">80</text><line x1="52" y1="86.0" x2="1066" y2="86.0" class="grid"/><text x="43" y="90.0" text-anchor="end" class="axis">120</text><line x1="52" y1="16.0" x2="1066" y2="16.0" class="grid"/><text x="43" y="20.0" text-anchor="end" class="axis">160</text><rect class="seg seg-port26" x="56.8" y="287.2" width="18.6" height="7.8" rx="2" fill="#2dd4bf"><title>2024-01 — اللاذقية: 5</title></rect><rect class="seg seg-port2227" x="56.8" y="282.0" width="18.6" height="4.2" rx="2" fill="#38bdf8"><title>2024-01 — طرطوس: 3</title></rect><text x="66.1" y="316" text-anchor="middle" class="axis">2024</text><line x1="52.0" y1="16" x2="52.0" y2="296" class="yearline"/><rect class="seg seg-port26" x="85.0" y="283.8" width="18.6" height="11.2" rx="2" fill="#2dd4bf"><title>2024-02 — اللاذقية: 7</title></rect><rect class="seg seg-port2227" x="85.0" y="278.5" width="18.6" height="4.2" rx="2" fill="#38bdf8"><title>2024-02 — طرطوس: 3</title></rect><rect class="seg seg-port26" x="113.1" y="280.2" width="18.6" height="14.8" rx="2" fill="#2dd4bf"><title>2024-03 — اللاذقية: 9</title></rect><rect class="seg seg-port2227" x="113.1" y="278.5" width="18.6" height="1.0" rx="2" fill="#38bdf8"><title>2024-03 — طرطوس: 1</title></rect><rect class="seg seg-port26" x="141.3" y="273.2" width="18.6" height="21.8" rx="2" fill="#2dd4bf"><title>2024-04 — اللاذقية: 13</title></rect><rect class="seg seg-port2227" x="141.3" y="261.0" width="18.6" height="11.2" rx="2" fill="#38bdf8"><title>2024-04 — طرطوس: 7</title></rect><rect class="seg seg-port26" x="169.5" y="273.2" width="18.6" height="21.8" rx="2" fill="#2dd4bf"><title>2024-05 — اللاذقية: 13</title></rect><rect class="seg seg-port2227" x="169.5" y="261.0" width="18.6" height="11.2" rx="2" fill="#38bdf8"><title>2024-05 — طرطوس: 7</title></rect><rect class="seg seg-port26" x="197.6" y="259.2" width="18.6" height="35.8" rx="2" fill="#2dd4bf"><title>2024-06 — اللاذقية: 21</title></rect><rect class="seg seg-port2227" x="197.6" y="252.2" width="18.6" height="6.0" rx="2" fill="#38bdf8"><title>2024-06 — طرطوس: 4</title></rect><rect class="seg seg-port26" x="225.8" y="264.5" width="18.6" height="30.5" rx="2" fill="#2dd4bf"><title>2024-07 — اللاذقية: 18</title></rect><rect class="seg seg-port2228" x="225.8" y="262.8" width="18.6" height="1.0" rx="2" fill="#f0b35e"><title>2024-07 — بانياس: 1</title></rect><rect class="seg seg-port2227" x="225.8" y="254.0" width="18.6" height="7.8" rx="2" fill="#38bdf8"><title>2024-07 — طرطوس: 5</title></rect><rect class="seg seg-port26" x="254.0" y="271.5" width="18.6" height="23.5" rx="2" fill="#2dd4bf"><title>2024-08 — اللاذقية: 14</title></rect><rect class="seg seg-port2227" x="254.0" y="268.0" width="18.6" height="2.5" rx="2" fill="#38bdf8"><title>2024-08 — طرطوس: 2</title></rect><rect class="seg seg-port26" x="282.1" y="285.5" width="18.6" height="9.5" rx="2" fill="#2dd4bf"><title>2024-09 — اللاذقية: 6</title></rect><rect class="seg seg-port2227" x="282.1" y="275.0" width="18.6" height="9.5" rx="2" fill="#38bdf8"><title>2024-09 — طرطوس: 6</title></rect><rect class="seg seg-port26" x="310.3" y="290.8" width="18.6" height="4.2" rx="2" fill="#2dd4bf"><title>2024-10 — اللاذقية: 3</title></rect><rect class="seg seg-port2227" x="310.3" y="278.5" width="18.6" height="11.2" rx="2" fill="#38bdf8"><title>2024-10 — طرطوس: 7</title></rect><rect class="seg seg-port26" x="338.5" y="285.5" width="18.6" height="9.5" rx="2" fill="#2dd4bf"><title>2024-11 — اللاذقية: 6</title></rect><rect class="seg seg-port2227" x="338.5" y="278.5" width="18.6" height="6.0" rx="2" fill="#38bdf8"><title>2024-11 — طرطوس: 4</title></rect><rect class="seg seg-port26" x="366.6" y="282.0" width="18.6" height="13.0" rx="2" fill="#2dd4bf"><title>2024-12 — اللاذقية: 8</title></rect><rect class="seg seg-port2227" x="366.6" y="269.8" width="18.6" height="11.2" rx="2" fill="#38bdf8"><title>2024-12 — طرطوس: 7</title></rect><rect class="seg seg-port26" x="394.8" y="282.0" width="18.6" height="13.0" rx="2" fill="#2dd4bf"><title>2025-01 — اللاذقية: 8</title></rect><rect class="seg seg-port2227" x="394.8" y="275.0" width="18.6" height="6.0" rx="2" fill="#38bdf8"><title>2025-01 — طرطوس: 4</title></rect><text x="404.1" y="316" text-anchor="middle" class="axis">2025</text><line x1="390.0" y1="16" x2="390.0" y2="296" class="yearline"/><rect class="seg seg-port26" x="423.0" y="280.2" width="18.6" height="14.8" rx="2" fill="#2dd4bf"><title>2025-02 — اللاذقية: 9</title></rect><rect class="seg seg-port2227" x="423.0" y="261.0" width="18.6" height="18.2" rx="2" fill="#38bdf8"><title>2025-02 — طرطوس: 11</title></rect><rect class="seg seg-port26" x="451.1" y="275.0" width="18.6" height="20.0" rx="2" fill="#2dd4bf"><title>2025-03 — اللاذقية: 12</title></rect><rect class="seg seg-port2227" x="451.1" y="241.8" width="18.6" height="32.2" rx="2" fill="#38bdf8"><title>2025-03 — طرطوس: 19</title></rect><rect class="seg seg-port26" x="479.3" y="261.0" width="18.6" height="34.0" rx="2" fill="#2dd4bf"><title>2025-04 — اللاذقية: 20</title></rect><rect class="seg seg-port2227" x="479.3" y="227.8" width="18.6" height="32.2" rx="2" fill="#38bdf8"><title>2025-04 — طرطوس: 19</title></rect><rect class="seg seg-port26" x="507.5" y="241.8" width="18.6" height="53.2" rx="2" fill="#2dd4bf"><title>2025-05 — اللاذقية: 31</title></rect><rect class="seg seg-port2227" x="507.5" y="171.8" width="18.6" height="69.0" rx="2" fill="#38bdf8"><title>2025-05 — طرطوس: 40</title></rect><rect class="seg seg-port26" x="535.6" y="259.2" width="18.6" height="35.8" rx="2" fill="#2dd4bf"><title>2025-06 — اللاذقية: 21</title></rect><rect class="seg seg-port2228" x="535.6" y="255.8" width="18.6" height="2.5" rx="2" fill="#f0b35e"><title>2025-06 — بانياس: 2</title></rect><rect class="seg seg-port2227" x="535.6" y="136.8" width="18.6" height="118.0" rx="2" fill="#38bdf8"><title>2025-06 — طرطوس: 68</title></rect><rect class="seg seg-port26" x="563.8" y="238.2" width="18.6" height="56.8" rx="2" fill="#2dd4bf"><title>2025-07 — اللاذقية: 33</title></rect><rect class="seg seg-port2228" x="563.8" y="227.8" width="18.6" height="9.5" rx="2" fill="#f0b35e"><title>2025-07 — بانياس: 6</title></rect><rect class="seg seg-port2227" x="563.8" y="82.5" width="18.6" height="144.2" rx="2" fill="#38bdf8"><title>2025-07 — طرطوس: 83</title></rect><rect class="seg seg-port26" x="592.0" y="248.8" width="18.6" height="46.2" rx="2" fill="#2dd4bf"><title>2025-08 — اللاذقية: 27</title></rect><rect class="seg seg-port2228" x="592.0" y="240.0" width="18.6" height="7.8" rx="2" fill="#f0b35e"><title>2025-08 — بانياس: 5</title></rect><rect class="seg seg-port2227" x="592.0" y="124.5" width="18.6" height="114.5" rx="2" fill="#38bdf8"><title>2025-08 — طرطوس: 66</title></rect><rect class="seg seg-port26" x="620.1" y="248.8" width="18.6" height="46.2" rx="2" fill="#2dd4bf"><title>2025-09 — اللاذقية: 27</title></rect><rect class="seg seg-port2228" x="620.1" y="241.8" width="18.6" height="6.0" rx="2" fill="#f0b35e"><title>2025-09 — بانياس: 4</title></rect><rect class="seg seg-port2227" x="620.1" y="121.0" width="18.6" height="119.8" rx="2" fill="#38bdf8"><title>2025-09 — طرطوس: 69</title></rect><rect class="seg seg-port26" x="648.3" y="240.0" width="18.6" height="55.0" rx="2" fill="#2dd4bf"><title>2025-10 — اللاذقية: 32</title></rect><rect class="seg seg-port2228" x="648.3" y="234.8" width="18.6" height="4.2" rx="2" fill="#f0b35e"><title>2025-10 — بانياس: 3</title></rect><rect class="seg seg-port2227" x="648.3" y="149.0" width="18.6" height="84.8" rx="2" fill="#38bdf8"><title>2025-10 — طرطوس: 49</title></rect><rect class="seg seg-port26" x="676.5" y="224.2" width="18.6" height="70.8" rx="2" fill="#2dd4bf"><title>2025-11 — اللاذقية: 41</title></rect><rect class="seg seg-port2228" x="676.5" y="219.0" width="18.6" height="4.2" rx="2" fill="#f0b35e"><title>2025-11 — بانياس: 3</title></rect><rect class="seg seg-port2227" x="676.5" y="138.5" width="18.6" height="79.5" rx="2" fill="#38bdf8"><title>2025-11 — طرطوس: 46</title></rect><rect class="seg seg-port26" x="704.6" y="240.0" width="18.6" height="55.0" rx="2" fill="#2dd4bf"><title>2025-12 — اللاذقية: 32</title></rect><rect class="seg seg-port2227" x="704.6" y="196.2" width="18.6" height="42.8" rx="2" fill="#38bdf8"><title>2025-12 — طرطوس: 25</title></rect><rect class="seg seg-port26" x="732.8" y="261.0" width="18.6" height="34.0" rx="2" fill="#2dd4bf"><title>2026-01 — اللاذقية: 20</title></rect><rect class="seg seg-port2227" x="732.8" y="189.2" width="18.6" height="70.8" rx="2" fill="#38bdf8"><title>2026-01 — طرطوس: 41</title></rect><text x="742.1" y="316" text-anchor="middle" class="axis">2026</text><line x1="728.0" y1="16" x2="728.0" y2="296" class="yearline"/><rect class="seg seg-port26" x="761.0" y="243.5" width="18.6" height="51.5" rx="2" fill="#2dd4bf"><title>2026-02 — اللاذقية: 30</title></rect><rect class="seg seg-port2227" x="761.0" y="175.2" width="18.6" height="67.2" rx="2" fill="#38bdf8"><title>2026-02 — طرطوس: 39</title></rect><rect class="seg seg-port26" x="789.1" y="231.2" width="18.6" height="63.8" rx="2" fill="#2dd4bf"><title>2026-03 — اللاذقية: 37</title></rect><rect class="seg seg-port2227" x="789.1" y="156.0" width="18.6" height="74.2" rx="2" fill="#38bdf8"><title>2026-03 — طرطوس: 43</title></rect><rect class="seg seg-port26" x="817.3" y="226.0" width="18.6" height="69.0" rx="2" fill="#2dd4bf"><title>2026-04 — اللاذقية: 40</title></rect><rect class="seg seg-port2228" x="817.3" y="220.8" width="18.6" height="4.2" rx="2" fill="#f0b35e"><title>2026-04 — بانياس: 3</title></rect><rect class="seg seg-port2227" x="817.3" y="98.2" width="18.6" height="121.5" rx="2" fill="#38bdf8"><title>2026-04 — طرطوس: 70</title></rect><rect class="seg seg-port26" x="845.5" y="198.0" width="18.6" height="97.0" rx="2" fill="#2dd4bf"><title>2026-05 — اللاذقية: 56</title></rect><rect class="seg seg-port2228" x="845.5" y="182.2" width="18.6" height="14.8" rx="2" fill="#f0b35e"><title>2026-05 — بانياس: 9</title></rect><rect class="seg seg-port2227" x="845.5" y="40.5" width="18.6" height="140.8" rx="2" fill="#38bdf8"><title>2026-05 — طرطوس: 81</title></rect><rect class="seg seg-port26" x="873.6" y="212.0" width="18.6" height="83.0" rx="2" fill="#2dd4bf"><title>2026-06 — اللاذقية: 48</title></rect><rect class="seg seg-port2228" x="873.6" y="203.2" width="18.6" height="7.8" rx="2" fill="#f0b35e"><title>2026-06 — بانياس: 5</title></rect><rect class="seg seg-port2227" x="873.6" y="54.5" width="18.6" height="147.8" rx="2" fill="#38bdf8"><title>2026-06 — طرطوس: 85</title></rect><rect class="seg seg-port26" x="901.8" y="219.0" width="18.6" height="76.0" rx="2" fill="#2dd4bf"><title>2026-07 — اللاذقية: 44</title></rect><rect class="seg seg-port2228" x="901.8" y="215.5" width="18.6" height="2.5" rx="2" fill="#f0b35e"><title>2026-07 — بانياس: 2</title></rect><rect class="seg seg-port2227" x="901.8" y="66.8" width="18.6" height="147.8" rx="2" fill="#38bdf8"><title>2026-07 — طرطوس: 85</title></rect><rect class="seg seg-port26" x="930.0" y="201.5" width="18.6" height="93.5" rx="2" fill="#2dd4bf"><title>2026-08 — اللاذقية: 54</title></rect><rect class="seg seg-port2228" x="930.0" y="198.0" width="18.6" height="2.5" rx="2" fill="#f0b35e"><title>2026-08 — بانياس: 2</title></rect><rect class="seg seg-port2227" x="930.0" y="93.0" width="18.6" height="104.0" rx="2" fill="#38bdf8"><title>2026-08 — طرطوس: 60</title></rect><rect class="seg seg-port26" x="958.1" y="199.8" width="18.6" height="95.2" rx="2" fill="#2dd4bf"><title>2026-09 — اللاذقية: 55</title></rect><rect class="seg seg-port2228" x="958.1" y="198.0" width="18.6" height="1.0" rx="2" fill="#f0b35e"><title>2026-09 — بانياس: 1</title></rect><rect class="seg seg-port2227" x="958.1" y="94.8" width="18.6" height="102.2" rx="2" fill="#38bdf8"><title>2026-09 — طرطوس: 59</title></rect><rect class="seg seg-port26" x="986.3" y="208.5" width="18.6" height="86.5" rx="2" fill="#2dd4bf"><title>2026-10 — اللاذقية: 50</title></rect><rect class="seg seg-port2228" x="986.3" y="201.5" width="18.6" height="6.0" rx="2" fill="#f0b35e"><title>2026-10 — بانياس: 4</title></rect><rect class="seg seg-port2227" x="986.3" y="84.2" width="18.6" height="116.2" rx="2" fill="#38bdf8"><title>2026-10 — طرطوس: 67</title></rect><rect class="seg seg-port26" x="1014.5" y="215.5" width="18.6" height="79.5" rx="2" fill="#2dd4bf"><title>2026-11 — اللاذقية: 46</title></rect><rect class="seg seg-port2228" x="1014.5" y="205.0" width="18.6" height="9.5" rx="2" fill="#f0b35e"><title>2026-11 — بانياس: 6</title></rect><rect class="seg seg-port2227" x="1014.5" y="80.8" width="18.6" height="123.2" rx="2" fill="#38bdf8"><title>2026-11 — طرطوس: 71</title></rect><rect class="seg seg-port26" x="1042.6" y="259.2" width="18.6" height="35.8" rx="2" fill="#2dd4bf" opacity="0.45"><title>2026-12 — اللاذقية: 21</title></rect><rect class="seg seg-port2227" x="1042.6" y="213.8" width="18.6" height="44.5" rx="2" fill="#38bdf8" opacity="0.45"><title>2026-12 — طرطوس: 26</title></rect><text x="1066" y="334" text-anchor="end" class="axis-note">آخر شهر (2026-12) غير مكتمل — شهر جزئي</text></svg></div>
-  </section>
-
-  <section aria-labelledby="tables-h">
-    <h2 class="sec" id="tables-h">الأرقام</h2>
-    <p class="sub2">نفس البيانات بلا رسم — للتحقق وإعادة الاستخدام.</p>
-    <div class="tables">
-      <div class="panel"><table><caption>نداءات سنوية مرئية بـAIS</caption>
-        <thead><tr><th>السنة</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
-        <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
-        <tbody><tr><td>2019</td><td class="num">212</td><td class="num">0</td><td class="num">47</td><td class="num"><b>259</b></td></tr><tr><td>2020</td><td class="num">223</td><td class="num">0</td><td class="num">46</td><td class="num"><b>269</b></td></tr><tr><td>2021</td><td class="num">200</td><td class="num">0</td><td class="num">59</td><td class="num"><b>259</b></td></tr><tr><td>2022</td><td class="num">168</td><td class="num">0</td><td class="num">47</td><td class="num"><b>215</b></td></tr><tr><td>2023</td><td class="num">120</td><td class="num">0</td><td class="num">38</td><td class="num"><b>158</b></td></tr><tr><td>2024</td><td class="num">123</td><td class="num">1</td><td class="num">56</td><td class="num"><b>180</b></td></tr><tr><td>2025</td><td class="num">293</td><td class="num">23</td><td class="num">499</td><td class="num"><b>815</b></td></tr><tr><td>2026 <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></td><td class="num">501</td><td class="num">32</td><td class="num">727</td><td class="num"><b>1,260</b></td></tr></tbody></table><p class="tbl-note">الصفر يعني لا نداء مرئياً مسجلاً في AIS، لا غياب حركة فعلياً. صف 2026 جزئي حتى <span dir="ltr">2026-12-18</span> فلا يُقارن بسنة كاملة.</p></div>
-      <div class="panel"><table><caption>آخر 12 شهراً</caption>
-        <thead><tr><th>الشهر</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
-        <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
-        <tbody><tr><td>2026-12 <span class="partial">(جزئي حتى <span dir="ltr">2026-12-18</span>)</span></td><td class="num">21</td><td class="num">0</td><td class="num">26</td><td class="num"><b>47</b></td></tr><tr><td>2026-11</td><td class="num">46</td><td class="num">6</td><td class="num">71</td><td class="num"><b>123</b></td></tr><tr><td>2026-10</td><td class="num">50</td><td class="num">4</td><td class="num">67</td><td class="num"><b>121</b></td></tr><tr><td>2026-09</td><td class="num">55</td><td class="num">1</td><td class="num">59</td><td class="num"><b>115</b></td></tr><tr><td>2026-08</td><td class="num">54</td><td class="num">2</td><td class="num">60</td><td class="num"><b>116</b></td></tr><tr><td>2026-07</td><td class="num">44</td><td class="num">2</td><td class="num">85</td><td class="num"><b>131</b></td></tr><tr><td>2026-06</td><td class="num">48</td><td class="num">5</td><td class="num">85</td><td class="num"><b>138</b></td></tr><tr><td>2026-05</td><td class="num">56</td><td class="num">9</td><td class="num">81</td><td class="num"><b>146</b></td></tr><tr><td>2026-04</td><td class="num">40</td><td class="num">3</td><td class="num">70</td><td class="num"><b>113</b></td></tr><tr><td>2026-03</td><td class="num">37</td><td class="num">0</td><td class="num">43</td><td class="num"><b>80</b></td></tr><tr><td>2026-02</td><td class="num">30</td><td class="num">0</td><td class="num">39</td><td class="num"><b>69</b></td></tr><tr><td>2026-01</td><td class="num">20</td><td class="num">0</td><td class="num">41</td><td class="num"><b>61</b></td></tr></tbody></table><p class="tbl-note">شهر 2026-12 جزئي حتى <span dir="ltr">2026-12-18</span> (18 يوماً) فلا يُقارن بشهر كامل.</p></div>
-    </div>
-  </section>
-
-  <section aria-labelledby="unctad-h">
-    <h2 class="sec" id="unctad-h">مصدر مختلف النطاق: ربط الحاويات عند الأونكتاد (UNCTAD)</h2>
-    <p class="sub2">مؤشر اتصال خطوط الشحن البحري للحاويات LSCI (سوريا، مستوى بلد)
-    ونظيره على مستوى الميناء PLSCI، وهما مؤشران ربعيان من جداول خطوط شركة
-    <span dir="ltr">MDS Transmodal</span> عبر مركز بيانات الأمم المتحدة للتجارة
-    والتنمية (الأونكتاد) —
-    ليس شاهداً ثانياً مستقلاً على أرقام AIS: نطاقه مختلف (حاويات فقط، ربعي،
-    سعة خطوط مجدولة) عن نداءات AIS اليومية المرئية بكل الأنواع، فلا يؤكد
-    مجاميع AIS ولا ينفيها؛ أقصى ما يقارَن بحذر هو اتجاه الحاويات، وحكمه
-    الصريح ميناءً بميناء في الجدول أدناه.
-    مستويات LSCI وPLSCI لا تُقارن مباشرة بين بلد وميناء.</p>
-    <div class="kpis">
-      <div class="kpi hot"><div class="n">40.1</div>
-        <div class="l">LSCI سوريا — 2026-Q3 · ترتيب عالمي 97 (كان 89 في 2026-Q2)</div></div>
-      <div class="kpi"><div class="n" dir="ltr">+79.7%</div>
-        <div class="l">تغيّر سنوي في LSCI سوريا (من 22.3 في 2025-Q3) · ربعياً <span dir="ltr">-17.7%</span> (من 48.7)</div></div>
-      <div class="kpi"><div class="n">91.5</div>
-        <div class="l">PLSCI اللاذقية — 2026-Q3</div></div>
-      <div class="kpi"><div class="n">37.7</div>
-        <div class="l">PLSCI طرطوس — 2026-Q3 · بانياس بلا خطوط حاويات منتظمة</div></div>
-    </div>
-    <div class="panel"><div class="legend">
-      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2dd4bf"></span> سوريا LSCI</span>
-      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38bdf8"></span> اللاذقية PLSCI</span>
-      <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b35e"></span> طرطوس PLSCI</span>
-    </div><svg class="chart" viewBox="0 0 1080 320" role="img" aria-label="مؤشر الربط البحري للحاويات UNCTAD لسوريا واللاذقية وطرطوس منذ 2006"><line x1="52" y1="280.0" x2="1066" y2="280.0" class="grid"/><text x="43" y="284.0" text-anchor="end" class="axis">0</text><line x1="52" y1="238.2" x2="1066" y2="238.2" class="grid"/><text x="43" y="242.2" text-anchor="end" class="axis">25</text><line x1="52" y1="196.5" x2="1066" y2="196.5" class="grid"/><text x="43" y="200.5" text-anchor="end" class="axis">50</text><line x1="52" y1="154.7" x2="1066" y2="154.7" class="grid"/><text x="43" y="158.7" text-anchor="end" class="axis">75</text><line x1="52" y1="112.9" x2="1066" y2="112.9" class="grid"/><text x="43" y="116.9" text-anchor="end" class="axis">100</text><line x1="52" y1="71.2" x2="1066" y2="71.2" class="grid"/><text x="43" y="75.2" text-anchor="end" class="axis">125</text><line x1="52" y1="29.4" x2="1066" y2="29.4" class="grid"/><text x="43" y="33.4" text-anchor="end" class="axis">150</text><text x="52.0" y="304" text-anchor="middle" class="axis">2006</text><text x="249.9" y="304" text-anchor="middle" class="axis">2010</text><text x="447.7" y="304" text-anchor="middle" class="axis">2014</text><text x="645.6" y="304" text-anchor="middle" class="axis">2018</text><text x="843.4" y="304" text-anchor="middle" class="axis">2022</text><text x="1041.3" y="304" text-anchor="middle" class="axis">2026</text><polyline class="lsci-seg" points="52.0,196.1 64.4,194.7 76.7,196.4 89.1,197.9 101.5,204.2 113.8,205.2 126.2,188.8 138.6,188.8 150.9,170.3 163.3,181.4 175.7,182.5 188.0,193.7 200.4,198.7 212.8,204.3 225.1,181.4 237.5,188.7 249.9,194.8 262.2,200.8 274.6,202.5 287.0,186.5 299.3,185.3 311.7,187.4 324.0,187.8 336.4,186.2 348.8,189.0 361.1,189.7 373.5,190.3 385.9,202.2 398.2,200.8 410.6,199.1 423.0,202.6 435.3,211.4 447.7,213.5 460.1,213.5 472.4,212.8 484.8,217.4 497.2,211.0 509.5,210.4 521.9,220.7 534.3,219.2 546.6,226.1 559.0,229.7 571.4,225.0 583.7,224.2 596.1,217.9 608.5,239.7 620.8,230.1 633.2,224.2 645.6,221.9 657.9,229.8 670.3,230.0 682.7,224.1 695.0,227.0 707.4,227.7 719.8,225.8 732.1,225.9 744.5,228.4 756.9,228.4 769.2,229.9 781.6,229.9 794.0,230.0 806.3,235.5 818.7,234.6 831.0,238.3 843.4,236.7 855.8,236.7 868.1,236.7 880.5,237.1 892.9,236.7 905.2,236.6 917.6,236.6 930.0,237.5 942.3,241.4 954.7,237.7 967.1,234.6 979.4,233.8 991.8,231.6 1004.2,235.9 1016.5,242.7 1028.9,223.3 1041.3,197.9 1053.6,198.6 1066.0,213.0" fill="none" stroke="#2dd4bf" stroke-width="2.4"/><circle cx="1066.0" cy="213.0" r="4" fill="#2dd4bf"><title>سوريا LSCI 2026-Q3: 40.1</title></circle><polyline class="lsci-seg" points="52.0,114.4 64.4,103.7 76.7,107.1 89.1,117.4 101.5,126.4 113.8,130.7 126.2,85.5 138.6,88.2 150.9,40.0 163.3,68.0 175.7,62.5 188.0,82.5 200.4,102.9 212.8,119.8 225.1,47.2 237.5,69.2 249.9,91.8 262.2,100.6 274.6,104.8 287.0,63.2 299.3,54.4 311.7,59.8 324.0,54.6 336.4,60.1 348.8,65.5 361.1,63.5 373.5,66.9 385.9,103.8 398.2,99.9 410.6,95.3 423.0,98.2 435.3,118.8 447.7,124.5 460.1,124.6 472.4,123.0 484.8,134.5 497.2,119.9 509.5,115.1 521.9,141.2 534.3,138.8 546.6,160.1 559.0,169.8 571.4,159.8 583.7,165.5 596.1,138.2 608.5,186.9 620.8,164.5 633.2,153.4 645.6,146.1 657.9,164.6 670.3,165.3 682.7,147.5 695.0,158.5 707.4,167.1 719.8,167.4 732.1,167.5 744.5,162.1 756.9,161.1 769.2,162.9 781.6,164.0 794.0,165.5 806.3,172.9 818.7,172.6 831.0,182.5 843.4,184.5 855.8,184.5 868.1,183.4 880.5,184.9 892.9,183.2 905.2,184.3 917.6,183.2 930.0,183.2 942.3,193.3 954.7,178.0 967.1,173.9 979.4,174.0 991.8,170.0 1004.2,182.7 1016.5,199.0 1028.9,146.7 1041.3,92.1 1053.6,104.5 1066.0,127.2" fill="none" stroke="#38bdf8" stroke-width="2.4"/><circle cx="1066.0" cy="127.2" r="4" fill="#38bdf8"><title>اللاذقية PLSCI 2026-Q3: 91.5</title></circle><polyline class="lsci-seg" points="52.0,173.2 64.4,177.4 76.7,187.7 89.1,221.3 101.5,188.9 113.8,192.1 126.2,198.8 138.6,213.3 150.9,213.0 163.3,214.9 175.7,210.7 188.0,196.1 200.4,196.1 212.8,185.5 225.1,169.6 237.5,169.7 249.9,183.5 262.2,196.6 274.6,203.1 287.0,186.2 299.3,202.4 311.7,202.5 324.0,215.7 336.4,211.1 348.8,211.4 361.1,216.6 373.5,249.2 385.9,230.0 398.2,213.9 410.6,219.1 423.0,230.7 435.3,259.2 447.7,258.6 460.1,259.6 472.4,259.6 484.8,258.6 497.2,258.6 509.5,258.6 521.9,258.6 534.3,253.0 546.6,253.0 559.0,249.1 571.4,249.1 583.7,236.6 596.1,237.7 608.5,237.7 620.8,235.6 633.2,237.6 645.6,257.2 657.9,257.2 670.3,256.1 682.7,256.1 695.0,249.6 707.4,236.0 719.8,235.5 732.1,235.5 744.5,246.4 756.9,246.4 769.2,257.5 781.6,257.5 794.0,258.6 806.3,259.7" fill="none" stroke="#f0b35e" stroke-width="2.4"/><polyline class="lsci-seg" points="843.4,258.2 855.8,258.2 868.1,258.2 880.5,244.1 892.9,244.8 905.2,244.8 917.6,244.8 930.0,244.8 942.3,236.4 954.7,236.5 967.1,235.4 979.4,235.4 991.8,235.5 1004.2,208.4 1016.5,208.5 1028.9,205.3 1041.3,212.6 1053.6,214.8 1066.0,217.0" fill="none" stroke="#f0b35e" stroke-width="2.4"/><circle cx="1066.0" cy="217.0" r="4" fill="#f0b35e"><title>طرطوس PLSCI 2026-Q3: 37.7</title></circle></svg>
-    <p class="tbl-note">طرطوس PLSCI: لا بيانات 2021-Q3 و2021-Q4 — الخط مكسور عند الفجوة. المصدر: مركز بيانات الأمم المتحدة للتجارة والتنمية
-    (الأونكتاد؛ سلسلتا <span dir="ltr">US.LSCI / US.PLSCI</span> بناءً على بيانات
-    <span dir="ltr">MDS Transmodal</span>)،
-    بترخيص <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>؛
-    القيم المعروضة مشتقة/محوّلة من السلسلة المصدر. · <a href="https://unctadstat.unctad.org/EN/About.html" target="_blank" rel="noopener">مركز بيانات الأونكتاد</a>
-    · سُحبت <span dir="ltr">2026-12-23</span> (بصمة الخام في تذييل الصفحة).</p></div>
-    <div class="panel tbl-scroll"><table><caption>حكم التوافق 2026-Q3: UNCTAD مقابل نداءات حاويات AIS (حاويات فقط، ميناء بميناء)</caption>
-      <thead><tr><th>المقارنة</th><th class="num">المؤشر</th><th class="num">المؤشر ربعياً</th><th class="num">المؤشر سنوياً</th><th class="num">حاويات AIS</th><th class="num">AIS ربعياً</th><th class="num">AIS سنوياً</th></tr></thead>
-      <tbody><tr><td>سوريا LSCI مقابل حاويات AIS على الساحل</td><td class="num">40.1</td><td class="num"><span dir="ltr">-17.7%</span></td><td class="num"><span dir="ltr">+79.7%</span></td><td class="num">90 (من 74 ربعياً، 55 سنوياً)</td><td class="num"><span dir="ltr">+21.6%</span></td><td class="num"><span dir="ltr">+63.6%</span></td></tr><tr><td>اللاذقية PLSCI مقابل حاويات AIS</td><td class="num">91.5</td><td class="num"><span dir="ltr">-12.9%</span></td><td class="num"><span dir="ltr">+88.6%</span></td><td class="num">74 (من 61 ربعياً، 41 سنوياً)</td><td class="num"><span dir="ltr">+21.3%</span></td><td class="num"><span dir="ltr">+80.5%</span></td></tr><tr><td>طرطوس PLSCI مقابل حاويات AIS <small class="warn-text">(قاعدة صغيرة)</small></td><td class="num">37.7</td><td class="num"><span dir="ltr">-3.4%</span></td><td class="num"><span dir="ltr">-11.9%</span></td><td class="num">16 (من 13 ربعياً، 14 سنوياً)</td><td class="num"><span dir="ltr">+23.1%</span></td><td class="num"><span dir="ltr">+14.3%</span></td></tr></tbody></table>
-    <p class="tbl-note"><b>الحكم 2026-Q3: سنوياً يؤكد في سوريا LSCI واللاذقية PLSCI، يناقض في طرطوس PLSCI؛ ربعياً يناقض في سوريا LSCI واللاذقية PLSCI وطرطوس PLSCI.</b>
-    مؤشرات UNCTAD جداول وسعة خطوط مجدولة وAIS نداءات محققة مرئية — لا أيٌّ منهما شحن فعلي،
-    فالاختلاف الربعي ليس تناقضاً حتمياً لكنه يمنع ادعاء تأكيد شامل. آخر ربع UNCTAD هو 2026-Q3،
-    متأخر عن بيانات AIS حتى <span dir="ltr">2026-12-18</span>، فلا تُقارن الأرباع الجزئية الأحدث به.</p></div>
-  </section>
-  <section aria-labelledby="derived-h">
-    <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
-    <p class="sub2">حصة الأنواع من المرئي والطن لكل نداء لسنة 2026 حتى <span dir="ltr">2026-12-18</span> (سنة جزئية)،
-    ومقارنة آخر 13 أسبوعاً بالفترة نفسها قبل 52 أسبوعاً، وإيقاع رصد أيام نداء الناقلات آخر 12 شهراً.
-    الأطنان <b>تقديرية بنموذج صندوق النقد الدولي (IMF) من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة،
-    وتختلف بتركيب أنواع السفن بين الموانئ.</p>
-    <div class="panel tbl-scroll"><table><caption>مؤشرات مشتقة لكل ميناء — حتى <span dir="ltr">2026-12-18</span></caption>
-      <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة من المرئي</th>
-      <th class="num">طن تقديري (استيراد+تصدير)/نداء</th><th class="num">13 أسبوعاً مقابل قبل 52 أسبوعاً</th>
-      <th class="num">إيقاع رصد الناقلات (مرئي بـAIS)</th></tr></thead><tbody><tr><td><span class="pr-dot" style="display:inline-block;background:#2dd4bf"></span> اللاذقية</td><td class="num">501</td><td>حاويات 48%</td><td class="num">≈5.3 ألف طن/نداء<br><small>استيراد ≈5.2 ألف + تصدير ≈0.2 ألف</small></td><td class="num">136 مقابل 100 (<span dir="ltr">≈+36%</span>)</td><td class="num">7 أيام رصد/12 شهراً<br>آخر ناقلة مرئية <span dir="ltr">2026-02-19</span> — قبل 302 يوماً من <span dir="ltr">2026-12-18</span> (فجوة مفتوحة 302 يوماً)<br><small>وسيط فجوة مغلقة 3.5 يوم · أطول فجوة مغلقة 42 يوماً</small></td></tr><tr><td><span class="pr-dot" style="display:inline-block;background:#f0b35e"></span> بانياس<br><small class="warn-text">⚠ قاعدة صغيرة — فرق 3 نداءات فقط؛ النسبة وحصة النوع والطن/نداء حساسة لنداء واحد وتُقرأ بحذر</small><br><small class="warn-text">⚠ الناقلات الرسمية غير مرئية أصلاً في AIS؛ حصة النوع والطن/نداء يصفان البقايا المرئية لا الميناء</small></td><td class="num">32</td><td>بضائع عامة 97%</td><td class="num">≈0.9 ألف طن/نداء<br><small>استيراد ≈0.9 ألف + تصدير ≈0.0 ألف</small></td><td class="num">10 مقابل 7 (<span dir="ltr">≈+43%</span>) قاعدة صغيرة</td><td class="num">لا أيام رصد/12 شهراً<br>لا ناقلة مرئية في كامل السلسلة<br><small class="warn-text">مقابل 381 ناقلة رسمية في فترة المقارنة — غياب إشارة، لا غياب إمداد</small></td></tr><tr><td><span class="pr-dot" style="display:inline-block;background:#38bdf8"></span> طرطوس</td><td class="num">727</td><td>بضائع عامة 55%</td><td class="num">≈8.2 ألف طن/نداء<br><small>استيراد ≈6.8 ألف + تصدير ≈1.5 ألف</small></td><td class="num">192 مقابل 140 (<span dir="ltr">≈+37%</span>)</td><td class="num">26 يوماً رصد/12 شهراً<br>آخر ناقلة مرئية <span dir="ltr">2026-11-25</span> — قبل 23 يوماً من <span dir="ltr">2026-12-18</span> (فجوة مفتوحة 23 يوماً)<br><small>وسيط فجوة مغلقة 9 أيام · أطول فجوة مغلقة 39 يوماً</small></td></tr></tbody></table>
-    <p class="tbl-note">نافذة 13 أسبوعاً: <span dir="ltr">2026-09-19..2026-12-18</span> مقابل
-    <span dir="ltr">2025-09-20..2025-12-19</span> (91 يوماً لكلتيهما، إزاحة 52 أسبوعاً بالضبط لا سنة تقويمية).
-    الساحل كله: 338 نداء مقابل 247
-    (<span dir="ltr">≈+37%</span>) — نمو المرئي قد يعكس تغيّر تغطية AIS لا الحركة وحدها.
-    الطن/نداء مقرّب إلى عُشر ألف لأن القيم الشهرية تتأرجح ضعفاً؛ العدد الدقيق في ملف البيانات الآلي (تذييل الصفحة). قيم بانياس الشهرية مضاعفات تامة لكمّ تقريبي قدره 1,144 طناً، فدقّتها أخشن من غيرها.
-    إيقاع رصد الناقلات ليس مقياساً للإمداد: وسيط الفجوات المغلقة وحده يخفي الفجوة المفتوحة
-    منذ آخر ناقلة مرئية، لذلك تُعرض معاً دائماً؛ وبانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
-  </section>
-
-  <section aria-labelledby="method-h">
-    <h2 class="sec" id="method-h">كيف تقرأ هذا المؤشر</h2>
-    <p class="sub2">حدود القياس جزء من الرقم، لا هامش عليه.</p>
-    <div class="method">
-      <div class="panel"><h3>ما يقيسه</h3><ul>
-        <li><b>نداءات مرئية بـAIS</b> لكل ميناء وكل نوع سفينة؛ المصدر يومي منذ 2019 ويُنشر هنا مجمّعاً شهرياً/سنوياً ومشتقات، لا صفوفاً يومية خاماً.</li>
-        <li><b>اتجاه الحركة المرصودة</b> عبر الزمن، بسلسلة مستقلة لكل ميناء.</li>
-        <li>حجوم استيراد/تصدير <b>تقديرية بنموذج صندوق النقد الدولي (IMF)</b> — لا حمولة فعلية.</li>
-      </ul></div>
-      <div class="panel"><h3>ما لا يقيسه</h3><ul>
-        <li>قيمة البضائع أو وزنها الفعلي أو نوعها.</li>
-        <li>سفناً تُطفئ إشارة AIS — وهي كثيرة، خصوصاً ناقلات بانياس.</li>
-        <li>التجارة البرية أو الاستهلاك أو النشاط العسكري.</li>
-      </ul></div>
-    </div>
-    <div class="panel"><table><caption>تدقيق الفجوة: الرسمي مقابل المرئي بـAIS (هيئة الموانئ عبر وكالة سانا SANA)</caption><thead><tr><th>الفترة</th><th class="num">رسمي</th><th class="num">مرئي بـAIS</th><th class="num">تغطية</th><th>ملاحظة الفترة</th></tr></thead><tbody><tr><td>اللاذقية وطرطوس — النصف الأول 2026</td><td class="num">945</td><td class="num">590</td><td class="num">62.4%</td><td>فترة مطابقة تماماً</td></tr><tr><td>اللاذقية وطرطوس — سنتان حتى كانون الأول 2026</td><td class="num">2,918</td><td class="num">2,020</td><td class="num">69.2%</td><td>الرسمي «سنتان» بلا حدود دقيقة؛ المقارنة 2025-01 حتى آخر شهر متاح، تقريبية</td></tr><tr><td>بانياس — ناقلات سنتان (310 استيراد + 71 تصدير)</td><td class="num">381</td><td class="num">0</td><td class="num">0.0%</td><td>نفس فترة السنتين التقريبية؛ بانياس أشد نقصاً (AIS مطفأ) — مقارنة متماثلة ناقلة/ناقلة: البسط ناقلة مرئية بـAIS فقط؛ نداءات كل الأنواع المرئية (55) لا تدخل البسط لأنها ليست ناقلة</td></tr></tbody></table></div>
-    <div class="note"><b>بانياس والفجوة الرسمية:</b> أرقام بانياس هنا ناقصة بشدة لأن
-    ناقلاتها غالباً تُطفئ AIS. الأرقام الرسمية أعلى بكثير من المرصود
-    (2,918 سفينة في اللاذقية وطرطوس خلال سنتين، و381 ناقلة في بانياس)
-    مقابل ما تلتقطه الإشارة — لذلك يُقرأ المؤشر كاتجاه مرئي، لا كعدد رسمي. في بانياس تحديداً لم ترَ الإشارة إلا 0 ناقلة من 381 رسمية في فترة المقارنة (تغطية متماثلة ناقلات/ناقلات 0.0%) — فغياب الناقلات عن AIS هو النتيجة، لا رقم صغير مطمئن.</div>
-  </section>
-</main>
-
-<footer><div class="wrap">
-  <span dir="ltr">Sources: Kpler; UN Global Platform; <a href="https://portwatch.imf.org" target="_blank" rel="noopener">IMF PortWatch (portwatch.imf.org)</a></span>
-  <span>بيانات مجمّعة محوّلة إلى مؤشر مرئي بـAIS (تجميع شهري/سنوي ومشتقات)؛ الخام اليومي لا يُعاد نشره في الشجرة الحالية (مشتقات فقط)؛ التزامات ما قبل إزالته في 2026-12-23 ما زالت تحمله في تاريخ git مع بلاطات Esri مضمّنة قديمة، وبقاؤهما موثق في README ولا يُعاد استخدامهما. إعادة الاستخدام بشروط <a href="https://www.imf.org/en/about/copyright-and-terms" target="_blank" rel="noopener">IMF</a>، والتجاري بإذن مسبق عبر <span dir="ltr">copyright@imf.org</span>.</span>
-  <span>مصدر مؤشري الربط: مركز بيانات الأمم المتحدة للتجارة والتنمية (الأونكتاد) — <span dir="ltr">United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI)</span>، <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>.</span>
-  <span dir="ltr">Imagery: Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0.</span>
-  <span class="spacer"></span>
-  <span>سُحبت البيانات <span dir="ltr">2026-12-23</span> · بصمة مصدر الخام <span dir="ltr">2447819346837fcf…</span> · بصمة خام الأونكتاد <span dir="ltr">81285451aed05bb1…</span> · للآلة: <span dir="ltr">data/summary.json</span> (الأعداد الدقيقة غير المقرّبة)</span>
-</div></footer>
+  <footer>
+    <p><b>المصادر والترخيص.</b> Sources: Kpler; UN Global Platform; IMF PortWatch (<a href="https://portwatch.imf.org">portwatch.imf.org</a>). المنشور تجميعات شهرية وسنوية وأرقام مشتقة، لا البيانات اليومية الخام. تنبيه موثّق في README: نسخ المشروع قبل 2026-12-23 ما زالت في تاريخ git وتحتوي البيانات الخام وبلاطات Esri قديمة؛ لا يُعاد استخدام أيٍّ منهما. Source: United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI) — CC BY 3.0 IGO. بصمة مصدر الخام: 2447819346837fcf…</p>
+    <p><b>مراجع تصميم</b> (للشكل فقط، ولا تعني اعتماداً أو شراكة):</p>
+    <p class="refs">
+      https://www.worldbank.org/ext/en/country/syria<br>
+      https://data.worldbank.org/country/syrian-arab-republic<br>
+      https://documents1.worldbank.org/curated/en/099515505222471242/txt/IDU-2e419274-42fc-4ff3-baf4-1ef0c0aef81c.txt<br>
+      https://datatopics.worldbank.org/sdgatlas/archive/2018/introduction.html
+    </p>
+  <p class="refs">ملف الأرقام للمطالعة الآلية: data/summary.json</p></footer>
+</div>
 
 <script>
-(function(){var tiles=document.querySelectorAll('.realmap .tile'),bad=0;
-function check(){if(tiles.length&&bad>tiles.length/2){var f=document.querySelector('.map-fallback');if(f)f.hidden=false;}}
-tiles.forEach(function(t){t.addEventListener('error',function(){bad++;t.style.display='none';check();});});})();
-document.querySelectorAll('[data-select]').forEach(function(btn){
-  btn.addEventListener('click',function(){
-    var pid=btn.getAttribute('data-select');
-    document.querySelectorAll('[data-select]').forEach(function(b){
-      b.setAttribute('aria-pressed',String(b===btn));});
-    document.querySelectorAll('[data-detail]').forEach(function(el){
-      el.hidden=el.getAttribute('data-detail')!==pid;});
-    document.querySelectorAll('.map-port,.map-label').forEach(function(el){
-      el.style.opacity=el.getAttribute('data-port')===pid?'':'0.3';});
-    if(window.innerWidth<680){var d=document.querySelector('[data-detail="'+pid+'"]');if(d)d.scrollIntoView({behavior:'smooth',block:'start'});}
+const DATA = {"yearly": {"latakia": {"2019": 212, "2020": 223, "2021": 200, "2022": 168, "2023": 120, "2024": 123, "2025": 293, "2026": 501}, "banias": {"2019": 0, "2020": 0, "2021": 0, "2022": 0, "2023": 0, "2024": 1, "2025": 23, "2026": 32}, "tartus": {"2019": 47, "2020": 46, "2021": 59, "2022": 47, "2023": 38, "2024": 56, "2025": 499, "2026": 727}}, "monthly": [{"month": "2024-01", "latakia": 5, "banias": 0, "tartus": 3}, {"month": "2024-02", "latakia": 7, "banias": 0, "tartus": 3}, {"month": "2024-03", "latakia": 9, "banias": 0, "tartus": 1}, {"month": "2024-04", "latakia": 13, "banias": 0, "tartus": 7}, {"month": "2024-05", "latakia": 13, "banias": 0, "tartus": 7}, {"month": "2024-06", "latakia": 21, "banias": 0, "tartus": 4}, {"month": "2024-07", "latakia": 18, "banias": 1, "tartus": 5}, {"month": "2024-08", "latakia": 14, "banias": 0, "tartus": 2}, {"month": "2024-09", "latakia": 6, "banias": 0, "tartus": 6}, {"month": "2024-10", "latakia": 3, "banias": 0, "tartus": 7}, {"month": "2024-11", "latakia": 6, "banias": 0, "tartus": 4}, {"month": "2024-12", "latakia": 8, "banias": 0, "tartus": 7}, {"month": "2025-01", "latakia": 8, "banias": 0, "tartus": 4}, {"month": "2025-02", "latakia": 9, "banias": 0, "tartus": 11}, {"month": "2025-03", "latakia": 12, "banias": 0, "tartus": 19}, {"month": "2025-04", "latakia": 20, "banias": 0, "tartus": 19}, {"month": "2025-05", "latakia": 31, "banias": 0, "tartus": 40}, {"month": "2025-06", "latakia": 21, "banias": 2, "tartus": 68}, {"month": "2025-07", "latakia": 33, "banias": 6, "tartus": 83}, {"month": "2025-08", "latakia": 27, "banias": 5, "tartus": 66}, {"month": "2025-09", "latakia": 27, "banias": 4, "tartus": 69}, {"month": "2025-10", "latakia": 32, "banias": 3, "tartus": 49}, {"month": "2025-11", "latakia": 41, "banias": 3, "tartus": 46}, {"month": "2025-12", "latakia": 32, "banias": 0, "tartus": 25}, {"month": "2026-01", "latakia": 20, "banias": 0, "tartus": 41}, {"month": "2026-02", "latakia": 30, "banias": 0, "tartus": 39}, {"month": "2026-03", "latakia": 37, "banias": 0, "tartus": 43}, {"month": "2026-04", "latakia": 40, "banias": 3, "tartus": 70}, {"month": "2026-05", "latakia": 56, "banias": 9, "tartus": 81}, {"month": "2026-06", "latakia": 48, "banias": 5, "tartus": 85}, {"month": "2026-07", "latakia": 44, "banias": 2, "tartus": 85}, {"month": "2026-08", "latakia": 54, "banias": 2, "tartus": 60}, {"month": "2026-09", "latakia": 55, "banias": 1, "tartus": 59}, {"month": "2026-10", "latakia": 50, "banias": 4, "tartus": 67}, {"month": "2026-11", "latakia": 46, "banias": 6, "tartus": 71}, {"month": "2026-12", "latakia": 21, "banias": 0, "tartus": 26}], "unctad": {"quarters": ["2019-Q1", "2019-Q2", "2019-Q3", "2019-Q4", "2020-Q1", "2020-Q2", "2020-Q3", "2020-Q4", "2021-Q1", "2021-Q2", "2021-Q3", "2021-Q4", "2022-Q1", "2022-Q2", "2022-Q3", "2022-Q4", "2023-Q1", "2023-Q2", "2023-Q3", "2023-Q4", "2024-Q1", "2024-Q2", "2024-Q3", "2024-Q4", "2025-Q1", "2025-Q2", "2025-Q3", "2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3"], "lsci": [31.75, 31.29, 32.42, 32.39, 30.88, 30.88, 30.0, 30.0, 29.91, 26.62, 27.16, 24.96, 25.94, 25.94, 25.94, 25.67, 25.9, 25.98, 25.99, 25.44, 23.09, 25.31, 27.17, 27.64, 28.97, 26.37, 22.33, 33.93, 49.16, 48.71, 40.12], "latakia": [72.7, 67.58, 67.41, 67.31, 70.54, 71.17, 70.09, 69.46, 68.54, 64.13, 64.29, 58.34, 57.17, 57.17, 57.8, 56.95, 57.93, 57.29, 57.94, 57.94, 51.88, 61.04, 63.53, 63.43, 65.83, 58.26, 48.51, 79.81, 112.46, 105.02, 91.47], "tartus": [18.19, 26.34, 26.65, 26.65, 20.1, 20.1, 13.46, 13.46, 12.82, 12.14, null, null, 13.03, 13.03, 13.03, 21.48, 21.08, 21.08, 21.08, 21.08, 26.1, 26.05, 26.71, 26.67, 26.63, 42.84, 42.8, 44.7, 40.34, 39.02, 37.69]}, "lsciAnnual": [32.4, 30.0, 27.2, 25.9, 26.0, 27.2, 22.3, 40.1], "detail": {"latakia": {"calls": 501, "share": "39.8", "growth": "80.2", "prev": 278, "y2025": 293, "y2024": 123, "blurb": "ميناء الحاويات الرئيسي على الساحل: 501 نداء مرئي في 2026، أكبر مكوّناته سفن الحاويات. جزء من الزيادة عن السنوات الماضية قد يعود إلى تحسّن الالتقاط بـ AIS، لا إلى عدد السفن وحده.", "types": [["حاويات", 241], ["بضائع عامة", 159], ["سائب جاف", 71], ["ناقلات", 6], ["دحرجة", 24]], "warn": ""}, "banias": {"calls": 32, "share": "2.5", "growth": "39.1", "prev": 23, "y2025": 23, "y2024": 1, "blurb": "32 نداءً مرئياً فقط في 2026. لذلك رُسمت دائرته على الخريطة فارغة ومتقطعة: الرقم الصغير لا يعني ميناءً صغيراً.", "types": [["حاويات", 1], ["بضائع عامة", 31], ["سائب جاف", 0], ["ناقلات", 0], ["دحرجة", 0]], "warn": "لم تظهر أي ناقلة من الناقلات الرسمية (0 من 381). تركيبة الأنواع وحصصها تصف ما ظهر في البيانات فقط، لا الميناء نفسه. غياب الإشارة لا يعني غياب الإمداد."}, "tartus": {"calls": 727, "share": "57.7", "growth": "50.2", "prev": 484, "y2025": 499, "y2024": 56, "blurb": "أكبر تغيّر على الساحل: 56 نداءً مرئياً في 2024، ثم 727 في 2026، وهو الآن الأعلى بين الموانئ الثلاثة. لا يمكن تحديد كم من القفزة سفن إضافية وكم منها بدء رصد الميناء فعلياً في 2025.", "types": [["حاويات", 48], ["بضائع عامة", 401], ["سائب جاف", 249], ["ناقلات", 26], ["دحرجة", 3]], "warn": ""}}, "audit": [{"label": "اللاذقية وطرطوس — النصف الأول 2026", "official": 945, "ais": 590, "coverage": 62.4, "note": "فترة مطابقة تماماً"}, {"label": "اللاذقية وطرطوس — سنتان حتى كانون الأول 2026", "official": 2918, "ais": 2020, "coverage": 69.2, "note": "الرسمي «سنتان» بلا حدود دقيقة؛ المقارنة 2025-01 حتى آخر شهر متاح، تقريبية"}, {"label": "بانياس — ناقلات سنتان (310 استيراد + 71 تصدير)", "official": 381, "ais": 0, "coverage": 0.0, "note": "نفس فترة السنتين التقريبية؛ بانياس أشد نقصاً (AIS مطفأ) — مقارنة متماثلة ناقلة/ناقلة: البسط ناقلة مرئية بـAIS فقط؛ نداءات كل الأنواع المرئية (55) لا تدخل البسط لأنها ليست ناقلة"}], "derived": [{"name": "اللاذقية", "calls": 501, "topType": "حاويات 48%", "tonnes": "≈5.3 ألف طن/نداء (استيراد ≈5.2 + تصدير ≈0.2)", "w13": "136 مقابل 100 (نحو +36%)", "tanker": "ظهرت ناقلات في 7 أيام خلال 12 شهراً؛ آخر ظهور 2026-02-19، قبل 302 يوم من آخر بيانات، والفجوة ما زالت مفتوحة. وسيط الفجوات المغلقة 3.5 يوم، وأطولها 42 يوماً", "warn": ""}, {"name": "بانياس", "calls": 32, "topType": "بضائع عامة 97%", "tonnes": "≈0.9 ألف طن/نداء (استيراد ≈0.9 + تصدير ≈0.0)", "w13": "10 مقابل 7 (نحو +43%؛ قاعدة صغيرة)", "tanker": "لا ناقلة مرئية في 12 شهراً، ولا في السلسلة كلها، مقابل 381 ناقلة رسمياً. غياب إشارة، لا غياب إمداد", "warn": "أرقام صغيرة جداً: الفرق كله 3 نداءات، ونداء واحد يحرّك النسبة وحصة النوع والأطنان. الناقلات الرسمية لا تظهر في البيانات أصلاً."}, {"name": "طرطوس", "calls": 727, "topType": "بضائع عامة 55%", "tonnes": "≈8.2 ألف طن/نداء (استيراد ≈6.8 + تصدير ≈1.5)", "w13": "192 مقابل 140 (نحو +37%)", "tanker": "ظهرت ناقلات في 26 يوماً خلال 12 شهراً؛ آخر ظهور 2026-11-25، قبل 23 يوم من آخر بيانات، والفجوة ما زالت مفتوحة. وسيط الفجوات المغلقة 9 يوم، وأطولها 39 يوماً", "warn": ""}]};
+const PORTS = [
+ {id:'latakia', name:'اللاذقية', latin:'LATAKIA', color:'#0071bc'},
+ {id:'banias',  name:'بانياس',   latin:'BANIYAS', color:'#c75109'},
+ {id:'tartus',  name:'طرطوس',    latin:'TARTUS',  color:'#00857c'}
+];
+const fmt = n => n.toLocaleString('en-US');
+const NS='http://www.w3.org/2000/svg';
+function el(tag,attrs,parent,text){const e=document.createElementNS(NS,tag);
+  for(const k in attrs)e.setAttribute(k,attrs[k]); if(text!=null)e.textContent=text;
+  if(parent)parent.appendChild(e); return e;}
+function grid(svg,x0,x1,y0,y1,max,step){
+  for(let v=0;v<=max;v+=step){const y=y1-(v/max)*(y1-y0);
+    el('line',{x1:x0,x2:x1,y1:y,y2:y,stroke:v===0?'#002244':'#dbe4ea','stroke-width':v===0?1.4:1},svg);
+    el('text',{x:x0-8,y:y+4,'text-anchor':'end','font-size':12,fill:'#5a6b7a'},svg,fmt(v));}
+}
+
+/* ---- By the numbers ---- */
+(function(){
+  const years=Object.keys(DATA.yearly.latakia);
+  const rows=[
+    {ind:'مجموع النداءات المرئية', sub:'الموانئ الثلاثة حتى 18 كانون الأول 2026؛ +60.5% عن الفترة نفسها في 2025، و+22.7% في تموز–تشرين الثاني', val:'1,260', series:years.map(y=>PORTS.reduce((s,p)=>s+DATA.yearly[p.id][y],0)), color:'#002244'},
+    {ind:'اللاذقية', sub:'2026 حتى 18 كانون الأول؛ منها 241 سفينة حاويات', val:'501', series:years.map(y=>DATA.yearly.latakia[y]), color:'#0071bc'},
+    {ind:'طرطوس', sub:'2026 حتى 18 كانون الأول؛ الحصة الأكبر من المجموع المرئي', val:'727', series:years.map(y=>DATA.yearly.tartus[y]), color:'#00857c'},
+    {ind:'بانياس', sub:'2026 حتى 18 كانون الأول؛ الناقلات المرئية: 0 من 381 رسمياً', val:'32', series:years.map(y=>DATA.yearly.banias[y]), color:'#c75109'},
+    {ind:'التغطية مقابل الرسمي — اللاذقية وطرطوس', sub:'النصف الأول 2026: 590 مرئياً من 945 رسمياً', val:'62.4<small>%</small>', series:null},
+    {ind:'LSCI سوريا (UNCTAD)', sub:'الربع الثالث 2026؛ المرتبة 97 عالمياً؛ +79.7% سنوياً و−17.7% ربعياً', val:'40.1', series:DATA.lsciAnnual, color:'#33475b'}
+  ];
+  const tb=document.querySelector('#btnTable tbody');
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    let spark='<span style="color:#5a6b7a;font-size:12.5px">—</span>';
+    if(r.series){const mx=Math.max(...r.series),w=170,h=40;
+      const pts=r.series.map((v,i)=>`${(i/(r.series.length-1))*w},${h-3-(v/mx)*(h-8)}`).join(' ');
+      spark=`<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${r.color}" stroke-width="2"/><circle cx="${w}" cy="${h-3-(r.series[r.series.length-1]/mx)*(h-8)}" r="3.2" fill="${r.color}"/></svg>`;}
+    tr.innerHTML=`<td class="ind">${r.ind}<small>${r.sub}</small></td><td class="val">${r.val}</td><td>${spark}</td>`;
+    tb.appendChild(tr);
   });
-});
-document.querySelectorAll('[data-toggle]').forEach(function(btn){
-  btn.addEventListener('click',function(){
-    var pid=btn.getAttribute('data-toggle');
-    var on=btn.getAttribute('aria-pressed')!=='true';
-    btn.setAttribute('aria-pressed',String(on));
-    document.querySelectorAll('.seg-'+pid).forEach(function(el){
-      el.style.display=on?'':'none';});
+})();
+
+/* ---- Map ---- */
+const MAP={lon0:35.10,lon1:36.50,lat0:34.45,lat1:36.15,W:860,H:560};
+const mx=lon=>(lon-MAP.lon0)/(MAP.lon1-MAP.lon0)*MAP.W;
+const my=lat=>MAP.H-(lat-MAP.lat0)/(MAP.lat1-MAP.lat0)*MAP.H;
+// simplified coastline (lon,lat) north->south, editorial
+const COAST=[[35.66,36.15],[35.74,36.02],[35.80,35.93],[35.83,35.86],[35.81,35.74],[35.79,35.62],[35.79,35.53],[35.82,35.46],[35.88,35.40],[35.92,35.36],[35.94,35.28],[35.94,35.18],[35.92,35.08],[35.90,34.98],[35.89,34.90],[35.91,34.82],[35.96,34.72],[36.01,34.60],[36.05,34.45]];
+const PORTXY={latakia:[35.79,35.53],banias:[35.94,35.18],tartus:[35.89,34.90]};
+let mapYear='2026';
+function drawMap(){
+  const svg=document.getElementById('mapSvg'); svg.innerHTML='';
+  el('rect',{x:0,y:0,width:MAP.W,height:MAP.H,fill:'#dcebf3'},svg);
+  // land polygon: coast + east edge
+  let d=COAST.map((p,i)=>(i?'L':'M')+mx(p[0]).toFixed(1)+' '+my(p[1]).toFixed(1)).join(' ');
+  d+=` L ${MAP.W} ${MAP.H} L ${MAP.W} 0 Z`;
+  el('path',{d,fill:'#f2e8d2',stroke:'#8aa0b0','stroke-width':1.6},svg);
+  // graticule
+  [35.5,36.0,36.5].forEach(lon=>{el('line',{x1:mx(lon),x2:mx(lon),y1:0,y2:MAP.H,stroke:'#c9d4dd','stroke-dasharray':'2 5'},svg);
+    el('text',{x:mx(lon)+4,y:18,'font-size':12,fill:'#5a6b7a'},svg,lon.toFixed(1)+'°E');});
+  [35.0,35.5,36.0].forEach(lat=>{el('line',{x1:0,x2:MAP.W,y1:my(lat),y2:my(lat),stroke:'#c9d4dd','stroke-dasharray':'2 5'},svg);
+    el('text',{x:8,y:my(lat)-6,'font-size':12,fill:'#5a6b7a'},svg,lat.toFixed(1)+'°N');});
+  // place labels
+  const places=[['رأس البسيط',35.82,35.86,'end'],['جبلة',35.92,35.36,'start'],['أرواد',35.86,34.86,'end']];
+  el('ellipse',{cx:mx(35.86),cy:my(34.86),rx:7,ry:4.5,fill:'#f2e8d2',stroke:'#8aa0b0'},svg);
+  places.forEach(([n,lon,lat,anch])=>el('text',{x:mx(lon)+(anch==='start'?10:-10),y:my(lat)+4,'text-anchor':anch,'font-size':13,fill:'#5a6b7a'},svg,n));
+  el('text',{x:mx(35.42),y:my(35.05),'text-anchor':'middle','font-size':17,fill:'#5f8299','font-weight':700},svg,'البحر المتوسط');
+  el('text',{x:mx(36.22),y:my(35.55),'text-anchor':'middle','font-size':19,fill:'#7a6c4e','font-weight':700},svg,'سوريا');
+  // north arrow + scale (1 deg lon ~ 91km at 35.5N; 20km in px)
+  const km20=20/91/(MAP.lon1-MAP.lon0)*MAP.W;
+  el('path',{d:`M ${MAP.W-34} 52 L ${MAP.W-26} 26 L ${MAP.W-18} 52 Z`,fill:'#002244'},svg);
+  el('text',{x:MAP.W-26,y:70,'text-anchor':'middle','font-size':13,'font-weight':800,fill:'#002244'},svg,'ش');
+  el('line',{x1:26,x2:26+km20,y1:MAP.H-24,y2:MAP.H-24,stroke:'#002244','stroke-width':3},svg);
+  el('text',{x:26,y:MAP.H-32,'font-size':12,fill:'#33475b'},svg,'0');
+  el('text',{x:26+km20,y:MAP.H-32,'text-anchor':'end','font-size':12,fill:'#33475b'},svg,'20 كم');
+  // proportional circles: area ~ calls, r = 3.1*sqrt(calls), min 5
+  PORTS.forEach(p=>{
+    const [lon,lat]=PORTXY[p.id], v=DATA.yearly[p.id][mapYear];
+    const r=Math.max(5,2.15*Math.sqrt(v));
+    const c=el('circle',{cx:mx(lon),cy:my(lat),r,tabindex:0,role:'button',
+      'aria-label':`${p.name}: ${v} نداءً مرئياً في ${mapYear}`,
+      fill:p.id==='banias'?'none':p.color,'fill-opacity':p.id==='banias'?0:0.55,
+      stroke:p.color,'stroke-width':2.2,'stroke-dasharray':p.id==='banias'?'6 4':'none',style:'cursor:pointer'},svg);
+    const show=()=>{document.getElementById('mapReadout').textContent=
+      `${p.name}: ${fmt(v)} نداءً مرئياً في ${mapYear}${mapYear==='2026'?' حتى 18 كانون الأول':''}`+
+      (p.id==='banias'?' · دائرة فارغة: الناقلات الرسمية غير مرئية (0 من 381)':'');};
+    c.addEventListener('click',show); c.addEventListener('focus',show); c.addEventListener('mouseenter',show);
+    el('circle',{cx:mx(lon),cy:my(lat),r:2.6,fill:'#002244'},svg);
+    const lx=mx(lon)+r+12;
+    el('text',{x:lx,y:my(lat)-2,'font-size':16,'font-weight':800,fill:'#002244'},svg,p.name);
+    el('text',{x:lx,y:my(lat)+19,'font-size':13.5,fill:'#33475b'},svg,`${fmt(v)} نداءً · ${mapYear}`);
   });
-});
+  const total=PORTS.reduce((s,p)=>s+DATA.yearly[p.id][mapYear],0);
+  document.getElementById('mapReadout').textContent=
+    `المجموع المرئي على الساحل في ${mapYear}${mapYear==='2026'?' حتى 18 كانون الأول':''}: ${fmt(total)} نداءً. اختر دائرة ميناء لعرض رقمه.`;
+}
+document.querySelectorAll('[data-year]').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('[data-year]').forEach(x=>x.setAttribute('aria-pressed','false'));
+  b.setAttribute('aria-pressed','true'); mapYear=b.dataset.year; drawMap();
+}));
+drawMap();
+
+/* ---- Yearly grouped bars ---- */
+(function(){
+  const svg=document.getElementById('yearChart'),years=Object.keys(DATA.yearly.latakia);
+  const x0=56,x1=846,y0=26,y1=292,max=800;
+  grid(svg,x0,x1,y0,y1,max,200);
+  const slot=(x1-x0)/years.length,bw=17;
+  years.forEach((y,i)=>{
+    PORTS.forEach((p,j)=>{
+      const v=DATA.yearly[p.id][y],h=(v/max)*(y1-y0);
+      const bx=x0+i*slot+slot/2-(bw*3+6)/2+j*(bw+3);
+      const r=el('rect',{x:bx,y:y1-h,width:bw,height:Math.max(h,v>0?2:0),fill:p.color,style:'cursor:pointer'},svg);
+      const t=el('title',{},r); t.textContent=`${y} — ${p.name}: ${fmt(v)}`;
+      if(v>=200)el('text',{x:bx+bw/2,y:y1-h-5,'text-anchor':'middle','font-size':12,'font-weight':700,fill:p.color},svg,fmt(v));
+    });
+    el('text',{x:x0+i*slot+slot/2,y:y1+22,'text-anchor':'middle','font-size':13,fill:'#33475b','font-weight':y==='2026'?800:400},svg,y+(y==='2026'?'*':''));
+  });
+  el('text',{x:x1,y:y1+40,'text-anchor':'end','font-size':12,fill:'#4c5d6b'},svg,'* 2026 حتى 18 كانون الأول');
+  // legend inline top
+  PORTS.forEach((p,j)=>{
+    el('rect',{x:x0+j*150,y:2,width:13,height:13,fill:p.color},svg);
+    el('text',{x:x0+j*150+19,y:13,'font-size':13,fill:'#1a1a1a'},svg,p.name);
+  });
+})();
+
+/* ---- Monthly stacked ---- */
+const monthVisible={latakia:true,banias:true,tartus:true};
+function drawMonthly(){
+  const svg=document.getElementById('monthChart'); svg.innerHTML='';
+  const x0=56,x1=846,y0=18,y1=272,max=160,months=DATA.monthly;
+  grid(svg,x0,x1,y0,y1,max,40);
+  const slot=(x1-x0)/months.length,bw=Math.max(7,slot-4);
+  months.forEach((m,i)=>{
+    let acc=0;
+    PORTS.forEach(p=>{
+      if(!monthVisible[p.id])return;
+      const v=m[p.id],h=(v/max)*(y1-y0);
+      if(v>0){const r=el('rect',{x:x0+i*slot+(slot-bw)/2,y:y1-acc-h,width:bw,height:h,fill:p.color,style:'cursor:pointer'},svg);
+        const t=el('title',{},r);t.textContent=`${m.month} — ${p.name}: ${fmt(v)}`;}
+      acc+=h;
+    });
+    const hit=el('rect',{x:x0+i*slot,y:y0,width:slot,height:y1-y0,fill:'transparent',style:'cursor:pointer'},svg);
+    const show=()=>{document.getElementById('monthReadout').textContent=
+      `${m.month}: `+PORTS.filter(p=>monthVisible[p.id]).map(p=>`${p.name} ${fmt(m[p.id])}`).join(' · ')+
+      ` · المجموع المعروض ${fmt(PORTS.filter(p=>monthVisible[p.id]).reduce((s,p)=>s+m[p.id],0))}`+
+      (m.month==='2026-12'?' (حتى 18 كانون الأول)':'');};
+    hit.addEventListener('mouseenter',show);hit.addEventListener('click',show);
+    if(m.month.endsWith('-01'))el('text',{x:x0+i*slot+slot/2,y:y1+22,'text-anchor':'middle','font-size':13,fill:'#33475b'},svg,m.month.slice(0,4));
+  });
+}
+(function(){
+  const lg=document.getElementById('monthLegend');
+  PORTS.forEach(p=>{
+    const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed','true');
+    b.innerHTML=`<span class="sw" style="background:${p.color}"></span>${p.name}`;
+    b.addEventListener('click',()=>{monthVisible[p.id]=!monthVisible[p.id];
+      b.setAttribute('aria-pressed',String(monthVisible[p.id]));drawMonthly();});
+    lg.appendChild(b);
+  });
+  drawMonthly();
+})();
+
+/* ---- Port detail tabs ---- */
+(function(){
+  const tabs=document.getElementById('portTabs'),box=document.getElementById('portDetail');
+  function show(p){
+    tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.id===p.id)));
+    const d=DATA.detail[p.id];
+    const types=d.types.map(t=>`<div class="typebar"><span>${t[0]}</span>
+      <span class="track"><span class="fill" style="width:${(t[1]/d.calls*100).toFixed(1)}%;background:${p.color}"></span></span>
+      <span class="n">${fmt(t[1])} · ${(t[1]/d.calls*100).toFixed(1)}%</span></div>`).join('');
+    box.innerHTML=`
+      <h3>${p.name} <span class="latin">${p.latin}</span></h3>
+      <p style="margin:0">${d.blurb}</p>
+      <dl class="dl">
+        <div><dt>نداءات مرئية، 2026 (حتى 18 كانون الأول)</dt><dd>${fmt(d.calls)}</dd></div>
+        <div><dt>الحصة من مجموع الساحل المرئي</dt><dd>${d.share}<small>%</small></dd></div>
+        <div><dt>التغير عن الفترة نفسها من 2025</dt><dd>+${d.growth}<small>% (${fmt(d.prev)} نداءً)</small></dd></div>
+        <div><dt>2025 كاملة مقابل 2024 كاملة</dt><dd>${fmt(d.y2025)} <small>/ ${fmt(d.y2024)}</small></dd></div>
+      </dl>
+      <p class="panel-label" style="margin-top:4px">تركيبة الأنواع المرئية، 2026</p>
+      <div class="typebars">${types}</div>
+      ${d.warn?`<p class="note" style="color:#c75109"><b>تنبيه:</b> ${d.warn}</p>`:''}`;
+  }
+  PORTS.forEach(p=>{
+    const b=document.createElement('button');b.type='button';b.dataset.id=p.id;b.setAttribute('role','tab');
+    b.textContent=p.name;b.addEventListener('click',()=>show(p));tabs.appendChild(b);
+  });
+  show(PORTS[0]);
+})();
+
+/* ---- Audit chart + table ---- */
+(function(){
+  const svg=document.getElementById('auditChart');
+  const rows=[
+    {label:'اللاذقية وطرطوس — النصف الأول 2026',official:945,ais:590,unit:'سفينة'},
+    {label:'اللاذقية وطرطوس — سنتان',official:2918,ais:2020,unit:'سفينة'},
+    {label:'بانياس — ناقلات سنتان',official:381,ais:0,unit:'ناقلة'}
+  ];
+  const x0=300,x1=690,max=3000,rowH=86,yTop=34;
+  [0,1000,2000,3000].forEach(v=>{const x=x0+(v/max)*(x1-x0);
+    el('line',{x1:x,x2:x,y1:14,y2:yTop+rowH*3-30,stroke:v===0?'#002244':'#dbe4ea'},svg);
+    el('text',{x,y:yTop+rowH*3-8,'text-anchor':'middle','font-size':12,fill:'#5a6b7a'},svg,fmt(v));});
+  rows.forEach((r,i)=>{
+    const y=yTop+i*rowH;
+    el('text',{x:x0-14,y:y+16,'text-anchor':'end','font-size':14,'font-weight':700,fill:'#002244'},svg,r.label);
+    el('rect',{x:x0,y:y+24,width:(r.official/max)*(x1-x0),height:15,fill:'#c9d4dd'},svg);
+    el('text',{x:x0+(r.official/max)*(x1-x0)+8,y:y+37,'font-size':13,fill:'#33475b'},svg,`رسمي ${fmt(r.official)} ${r.unit}`);
+    el('rect',{x:x0,y:y+43,width:Math.max((r.ais/max)*(x1-x0),r.ais>0?2:0),height:15,fill:i===2?'#c75109':'#0071bc'},svg);
+    const cov=(r.ais/r.official*100).toFixed(1);
+    el('text',{x:x0+Math.max((r.ais/max)*(x1-x0),0)+8,y:y+56,'font-size':13,'font-weight':800,fill:i===2?'#c75109':'#0071bc'},svg,
+      `مرئي ${fmt(r.ais)} · ${cov}٪ من الرسمي`);
+  });
+  const tb=document.querySelector('#auditTable tbody');
+  DATA.audit.forEach(a=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${a.label}</td><td>${fmt(a.official)}</td><td>${fmt(a.ais)}</td>
+      <td class="${a.coverage===0?'warn':''}">${a.coverage.toFixed(1)}%</td>
+      <td style="text-align:right;font-size:13px;color:#5a6b7a">${a.note}</td>`;
+    tb.appendChild(tr);
+  });
+})();
+
+/* ---- UNCTAD lines ---- */
+const uncVisible={lsci:true,latakia:true,tartus:true};
+function drawUnctad(){
+  const svg=document.getElementById('unctadChart');svg.innerHTML='';
+  const x0=56,x1=846,y0=20,y1=292,max=125;
+  grid(svg,x0,x1,y0,y1,max,25);
+  const series=[
+    {id:'lsci',name:'سوريا LSCI',color:'#002244',data:DATA.unctad.lsci,width:2.8},
+    {id:'latakia',name:'اللاذقية PLSCI',color:'#0071bc',data:DATA.unctad.latakia,width:2.2},
+    {id:'tartus',name:'طرطوس PLSCI',color:'#00857c',data:DATA.unctad.tartus,width:2.2}
+  ];
+  const n=DATA.unctad.quarters.length;
+  const X=i=>x0+(i/(n-1))*(x1-x0), Y=v=>y1-(v/max)*(y1-y0);
+  DATA.unctad.quarters.forEach((q,i)=>{if(q.endsWith('Q1'))
+    el('text',{x:X(i),y:y1+22,'text-anchor':'middle','font-size':12.5,fill:'#33475b'},svg,q.slice(0,4));});
+  series.forEach(s=>{
+    if(!uncVisible[s.id])return;
+    let d='',pen=false;
+    s.data.forEach((v,i)=>{if(v==null){pen=false;return;}
+      d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' ';pen=true;});
+    el('path',{d,fill:'none',stroke:s.color,'stroke-width':s.width},svg);
+    const li=s.data.length-1;
+    el('circle',{cx:X(li),cy:Y(s.data[li]),r:4,fill:s.color},svg);
+    el('text',{x:X(li)-8,y:Y(s.data[li])+(s.id==='lsci'?-12:s.id==='tartus'?22:-10),'text-anchor':'end','font-size':13,'font-weight':800,fill:s.color},svg,
+      `${s.name} 2026-Q3: ${s.data[li].toFixed(1)}`);
+    s.data.forEach((v,i)=>{if(v==null)return;
+      const c=el('circle',{cx:X(i),cy:Y(v),r:9,fill:'transparent',style:'cursor:pointer'},svg);
+      const show=()=>{document.getElementById('unctadReadout').textContent=
+        `${s.name} — ${DATA.unctad.quarters[i]}: ${v.toFixed(1)}`;};
+      c.addEventListener('mouseenter',show);c.addEventListener('click',show);});
+  });
+}
+(function(){
+  const lg=document.getElementById('unctadLegend');
+  [['lsci','سوريا LSCI','#002244'],['latakia','اللاذقية PLSCI','#0071bc'],['tartus','طرطوس PLSCI','#00857c']]
+  .forEach(([id,name,color])=>{
+    const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed','true');
+    b.innerHTML=`<span class="sw" style="background:${color};height:4px"></span>${name}`;
+    b.addEventListener('click',()=>{uncVisible[id]=!uncVisible[id];
+      b.setAttribute('aria-pressed',String(uncVisible[id]));drawUnctad();});
+    lg.appendChild(b);
+  });
+  drawUnctad();
+})();
+
+/* ---- Annex tables ---- */
+(function(){
+  const tb=document.querySelector('#yearTable tbody');
+  Object.keys(DATA.yearly.latakia).forEach(y=>{
+    const vals=PORTS.map(p=>DATA.yearly[p.id][y]);
+    const tr=document.createElement('tr'); if(y==='2026')tr.className='total';
+    tr.innerHTML=`<td>${y}${y==='2026'?' (حتى 2026-12-18)':''}</td>`+
+      vals.map(v=>`<td>${fmt(v)}</td>`).join('')+`<td>${fmt(vals.reduce((a,b)=>a+b,0))}</td>`;
+    tb.appendChild(tr);
+  });
+  const db=document.querySelector('#derivedTable tbody');
+  DATA.derived.forEach(d=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><b>${d.name}</b>${d.warn?`<div style="font-size:12.5px;color:#c75109">${d.warn}</div>`:''}</td>
+      <td>${fmt(d.calls)}</td><td>${d.topType}</td><td>${d.tonnes}</td><td>${d.w13}</td>
+      <td style="text-align:right;font-size:13px">${d.tanker}</td>`;
+    db.appendChild(tr);
+  });
+})();
 </script>
-</body></html>
+</body>
+</html>
+
