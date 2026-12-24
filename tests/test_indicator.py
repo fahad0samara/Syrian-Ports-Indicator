@@ -302,7 +302,7 @@ def _assert_quarter_series(series):
         assert math.isfinite(q["index"]) and q["index"] > 0
 
 
-def test_unctad_second_witness():
+def test_unctad_different_scope():
     ensure_db()
     s = summary()
     u = s["unctad"]
@@ -387,7 +387,14 @@ def test_derived_indicators():
 
 def test_site_unctad_and_derived_sections():
     h = (R / "site/index.html").read_text()
-    assert "شاهد ثانٍ مستقل" in h and "CC BY 3.0 IGO" in h
+    # UNCTAD is a different-scope source (quarterly, container-only),
+    # never presented as an independent witness to the AIS totals
+    assert "مصدر مختلف النطاق" in h and "CC BY 3.0 IGO" in h
+    assert "شاهد ثانٍ مستقل:" not in h
+    assert "ليس شاهداً ثانياً مستقلاً" in h
+    readme = (R / "README.md").read_text()
+    assert "مصدر مختلف النطاق" in readme
+    assert "شاهد ثانٍ مستقل**" not in readme
     assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج IMF" in h
     assert "أكبر حصة من المرئي" in h
     assert "طن تقديري (استيراد+تصدير)/نداء" in h
@@ -768,6 +775,41 @@ def test_rows_fingerprint_stable_and_published():
         s2 = json.loads((root / "data/summary.json").read_text())
         assert s2["rows_fingerprint"] != fp
         assert build.check() == []
+
+
+def test_rebuild_adopts_published_manifest_fingerprint():
+    # Regression (2026-12-24): main shipped a manifest carrying
+    # rows_fingerprint + honest-history fields while summary.json
+    # still predated them, so --check failed on hash/field mismatch.
+    # An offline rebuild must migrate the summary and adopt the
+    # already-published manifest fingerprint (never invent one, and
+    # never drop it to null, which would disarm the no-op guard).
+    rows = make_rows(date(2024, 12, 30), 370)
+    s = build.summarize(rows, "2026-01-04T00:00:00+00:00", "x")
+    fp = s.pop("rows_fingerprint")
+    s.pop("raw_redistributed_in_current_tree")
+    s.pop("raw_present_in_git_history")
+    s["raw_redistributed"] = False
+    s["license"] = "stale wording"
+    with tmp_root(s) as root:
+        (root / "data/manifest.json").write_text(
+            json.dumps({"rows_fingerprint": fp}))
+        assert build.rebuild_from_summary() == 0
+        s2 = json.loads((root / "data/summary.json").read_text())
+        man = json.loads((root / "data/manifest.json").read_text())
+        assert s2["rows_fingerprint"] == fp
+        assert man["rows_fingerprint"] == fp
+        assert s2["raw_redistributed_in_current_tree"] is False
+        assert s2["raw_present_in_git_history"] is True
+        assert "raw_redistributed" not in s2
+        assert s2["license"] == build.PORTWATCH_LICENSE_NOTE
+        # second rebuild is byte-identical for summary+manifest
+        before = tree_hashes(root)
+        assert build.rebuild_from_summary() == 0
+        after = tree_hashes(root)
+        for rel in ("data/summary.json", "data/manifest.json",
+                    "index.html", "site/index.html"):
+            assert after[rel] == before[rel], rel
 
 
 def test_concordance_tonnes_and_13w_window_on_site():

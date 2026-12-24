@@ -1,9 +1,8 @@
 {
  "attribution": "Sources: Kpler; UN Global Platform; IMF PortWatch (portwatch.imf.org)",
- "license": "Derived aggregates transformed from IMF PortWatch daily data (monthly/yearly aggregation and derived indicators); the raw daily rows are not redistributed here. Reuse is subject to IMF terms (https://www.imf.org/en/about/copyright-and-terms); commercial redistribution requires prior permission via copyright@imf.org. No CC BY licence is claimed over IMF data.",
+ "license": "Derived aggregates transformed from IMF PortWatch daily data (monthly/yearly aggregation and derived indicators). The current tree of this repository publishes derivatives only; however, an earlier raw daily snapshot (2026-12-23) remains in the git history prior to commit f0fde83 and has not yet been purged by a history rewrite. Reuse is subject to IMF terms (https://www.imf.org/en/about/copyright-and-terms); commercial redistribution requires prior permission via copyright@imf.org. No CC BY licence is claimed over IMF data.",
  "source_url": "https://portwatch.imf.org",
  "terms_url": "https://www.imf.org/en/about/copyright-and-terms",
- "raw_redistributed": false,
  "fetched_at": "2026-12-23T13:17:29.324460+00:00",
  "raw_sha256": "2447819346837fcfcb51bd7d890391f6765b71e132981ec6aca2bd6a0dea539a",
  "rows": 8727,
@@ -5195,5 +5194,8 @@
   "license_url": "https://creativecommons.org/licenses/by/3.0/igo/",
   "stale": false,
   "raw_file": "data/raw/unctad_lsci_plsci_2026-12-23.json"
- }
+ },
+ "raw_redistributed_in_current_tree": false,
+ "raw_present_in_git_history": true,
+ "rows_fingerprint": "ec290127bb9a263aaab9adf6bc9df0dd261db90869969dbbe282bea7ab812897"
 }

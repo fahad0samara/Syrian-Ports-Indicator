@@ -85,10 +85,14 @@ NUMERIC_FIELDS = [f for f in FIELDS.split(",")
 # PortWatch normally lags ~5 days, so 14 leaves a missed weekly cycle of
 # slack. Fahad's call to tune (--max-stale-days overrides per run).
 STALE_MAX_AGE_DAYS = 14
-# UNCTADstat second witness: LSCI (Syria, M49 760) + PLSCI (SYLTK/SYTTS),
-# quarterly container connectivity from MDS Transmodal schedules - fully
-# independent of AIS. CC BY 3.0 IGO, keyless OData CSV (needs a UA header,
-# plain clients get Cloudflare 403 - verified 2026-12-23).
+# UNCTADstat, a different-scope source (not an independent witness to
+# the AIS totals): LSCI (Syria, M49 760) + PLSCI (SYLTK/SYTTS),
+# quarterly container-only connectivity from MDS Transmodal schedules,
+# vs daily AIS-visible calls of all vessel types. It can neither
+# confirm nor refute the AIS totals; at most the container direction
+# is comparable, cautiously (see the concordance table). CC BY 3.0
+# IGO, keyless OData CSV (needs a UA header, plain clients get
+# Cloudflare 403 - verified 2026-12-23).
 UNCTAD_BASE = "https://unctadstat-api.unctad.org/datamart-api"
 UNCTAD_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
              "Chrome/120 Safari/537.36")
@@ -1031,7 +1035,21 @@ def rebuild_from_summary():
         if summary.get(key) != value:
             summary[key] = value
     # rows_fingerprint is preserved when present, never invented here:
-    # computing it needs the raw rows this path exists to avoid.
+    # computing it needs the raw rows this path exists to avoid. When
+    # the summary predates the field but the published manifest
+    # already carries it, adopt that published value (not a guess) so
+    # summary/manifest agree and the no-op revision guard keeps
+    # working in a checkout with no local raw snapshot.
+    if not summary.get("rows_fingerprint"):
+        manifest_path = ROOT / "data/manifest.json"
+        if manifest_path.exists():
+            try:
+                published_fp = json.loads(
+                    manifest_path.read_text()).get("rows_fingerprint")
+            except Exception:
+                published_fp = None
+            if published_fp:
+                summary["rows_fingerprint"] = published_fp
     unctad_raw_name = None
     unctad = summary.get("unctad")
     if unctad:
