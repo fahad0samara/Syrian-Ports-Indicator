@@ -1063,3 +1063,34 @@ def test_pedant_final_ports_items():
     assert "590 نداء AIS مرئياً من 945 سفينة" in h
     assert "لا مقام رسمي لكل ميناء على حدة" in h
     assert "تعريف «السفينة» الرسمي غير موثّق" in h
+
+
+def test_official_audit_windows_frozen_beyond_official_period():
+    # Regression (2026-12-24 hourly audit): the two-year numerators
+    # used an open-ended "2025-01 onwards" window against fixed
+    # official denominators, so the first 2027 weekly refresh would
+    # have published coverage for months the official totals never
+    # covered. Synthetic 2027 rows must change nothing.
+    monthly = summary()["monthly"]
+    base = {a["id"]: a for a in build.official_audit(monthly)}
+    future = monthly + [
+        {"portid": pid, "month": f"2027-{m:02d}", "portcalls": 100,
+         "tanker": 100}
+        for pid in build.PORTS for m in range(1, 13)]
+    after = {a["id"]: a for a in build.official_audit(future)}
+    for item_id, a in base.items():
+        b = after[item_id]
+        assert b["ais_visible"] == a["ais_visible"], item_id
+        assert b["ais_visible_all_types"] == a["ais_visible_all_types"]
+        assert b["coverage_pct"] == a["coverage_pct"]
+        assert b["period_exact"] == a["period_exact"]
+    # frozen window, still not exact bounds: radical rounding stays
+    assert base["two_years_lat_tart"]["period_exact"] is False
+    assert base["h1_2026_lat_tart"]["period_exact"] is True
+
+
+def test_h1_year_label_and_no_doubled_nahw():
+    h = (R / "site/index.html").read_text()
+    assert "نحو نحو" not in h
+    # the half-year audit is H1 2026 whatever the latest data year is
+    assert h.count("النصف الأول من 2026") >= 2

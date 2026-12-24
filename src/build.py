@@ -123,19 +123,29 @@ PORTWATCH_LICENSE_NOTE = (
 # Official aggregates published by the General Authority for Ports and
 # Customs via SANA (periodic totals, no API). Reference check only.
 # Source study: agent-team syrian-ports/ais-sources.md (2026-12-23).
+# Every item's AIS numerator window is frozen to the official total's
+# own period. An open-ended window ("2025-01 onwards") would keep
+# growing the numerator against a fixed denominator after 2026, so a
+# 2027 refresh would publish coverage for a period the official total
+# never covered. "exact" is separate from having a window: the
+# two-year totals have a frozen comparison window but no exact
+# official bounds, so their coverage stays radically rounded.
+_TWO_YEARS_MONTHS = [f"{y}-{m:02d}" for y in (2025, 2026)
+                     for m in range(1, 13)]
 OFFICIAL = [
     {"id": "h1_2026_lat_tart", "label": "اللاذقية وطرطوس — النصف الأول 2026",
      "ports": ["port26", "port2227"],
-     "months": [f"2026-{m:02d}" for m in range(1, 7)],
+     "months": [f"2026-{m:02d}" for m in range(1, 7)], "exact": True,
      "official": 945, "unit": "سفينة", "period_note": "فترة مطابقة تماماً"},
     {"id": "two_years_lat_tart",
      "label": "اللاذقية وطرطوس — سنتان حتى كانون الأول 2026",
-     "ports": ["port26", "port2227"], "months": None,
+     "ports": ["port26", "port2227"], "months": _TWO_YEARS_MONTHS,
+     "exact": False,
      "official": 2918, "unit": "سفينة",
-     "period_note": "الرسمي «سنتان» بلا حدود دقيقة؛ المقارنة 2025-01 حتى آخر شهر متاح، تقريبية"},
+     "period_note": "الرسمي «سنتان» بلا حدود دقيقة؛ المقارنة 2025-01 حتى 2026-12، تقريبية"},
     {"id": "two_years_baniyas",
      "label": "بانياس — ناقلات سنتان (310 استيراد + 71 تصدير)",
-     "ports": ["port2228"], "months": None,
+     "ports": ["port2228"], "months": _TWO_YEARS_MONTHS, "exact": False,
      "official": 381, "unit": "ناقلة",
      # Like-for-like: the official unit is tankers, so the AIS numerator
      # must be tanker calls only (monthly key "tanker"), never all types.
@@ -459,11 +469,12 @@ def official_audit(monthly):
         field = item.get("visible_field", "portcalls")
 
         def _sum(f):
+            # Frozen window only: months after the official period
+            # (e.g. 2027 rows in a later refresh) never enter.
             return sum(
                 r[f] for r in monthly
                 if r["portid"] in item["ports"]
-                and ((months is None and r["month"] >= "2025-01")
-                     or (months is not None and r["month"] in months)))
+                and r["month"] in (months or []))
 
         visible = _sum(field)
         all_types = _sum("portcalls")
@@ -473,7 +484,7 @@ def official_audit(monthly):
                      f"البسط {item['unit']} مرئية بـAIS فقط؛ نداءات كل "
                      f"الأنواع المرئية ({int(round(all_types))}) لا تدخل "
                      f"البسط لأنها ليست {item['unit']}")
-        exact = months is not None
+        exact = bool(item.get("exact", months is not None))
         raw_pct = (100 * visible / item["official"]
                    if item["official"] else None)
         # An official total whose period has no exact bounds ("two
