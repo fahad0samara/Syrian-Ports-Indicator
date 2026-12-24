@@ -61,6 +61,41 @@ def _pct(new, old):
     return (100 * (new / old - 1)) if old else None
 
 
+def _stabilized_growth(s, latest, prev):
+    """Jul-Nov complete-months coast comparison, computed from the
+    published monthly derivatives (never hard-coded).
+
+    Why this window: the same-period headline compares against a
+    base year whose AIS coverage ramped up inside the year (coast
+    monthly visible calls rose from 12 in 2025-01 to 122 in
+    2025-07, then held ~84-100), so the headline mixes real visible
+    growth with coverage exposure in unknown proportions. Jul-Nov
+    is the post-stabilization window of complete months in both
+    years. Returns None unless every port has every Jul-Nov month
+    in both years at full calendar length, so a partial November
+    can never silently enter the comparison."""
+    import calendar as _cal
+    totals = {}
+    for year in (prev, latest):
+        total = 0.0
+        for mo in range(7, 12):
+            month = f"{year}-{mo:02d}"
+            rows = {m["portid"]: m for m in s.get("monthly", [])
+                    if m["month"] == month}
+            if set(rows) != {pid for pid, *_ in PORT_META}:
+                return None
+            if any((rows[pid].get("days") or 0)
+                   < _cal.monthrange(int(year), mo)[1]
+                   for pid in rows):
+                return None
+            total += sum(rows[pid].get("portcalls") or 0 for pid in rows)
+        totals[year] = total
+    if not totals[prev]:
+        return None
+    return {"latest": totals[latest], "prev": totals[prev],
+            "growth_pct": _pct(totals[latest], totals[prev])}
+
+
 def _concordance_rows(s):
     """UNCTAD vs AIS container concordance for the latest shared
     quarter, computed from published derivatives only (monthly
@@ -510,6 +545,8 @@ border-radius:14px;padding:15px 18px}
 .kpi .n{font-size:34px;font-weight:800;line-height:1.1}
 .kpi .l{color:var(--muted);font-size:13px;margin-top:3px}
 .kpi.hot{border-color:#155e52}.kpi.hot .n{color:var(--teal)}
+.kpi .l.stab{color:var(--ink);margin-top:8px}.kpi .l.stab b{color:var(--teal);font-size:17px}
+.kpi .l.caveat{color:var(--amber)}
 .console{display:grid;grid-template-columns:308px 1fr 308px;gap:14px;align-items:stretch}.console>*{min-width:0}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
 .panel h2{font-size:15px;margin:0 0 4px;font-weight:800}
@@ -709,6 +746,26 @@ def render_site(s):
     else:
         growth = (totals[latest] - totals[prev]) / totals[prev] * 100 if totals[prev] else 0
         growth_label = f'مقابل {prev} ({_fmt(totals[prev])} نداء)'
+    # Coverage caveat must sit adjacent to the headline growth, not
+    # buried lower on the page: the base year ramped up inside
+    # itself, so the headline is not pure growth. The Jul-Nov
+    # post-stabilization comparison (computed above from monthly)
+    # is shown beside it in the same card.
+    _stab = _stabilized_growth(s, latest, prev)
+    growth_caveat = (
+        f'<div class="l stab">بعد استقرار الرصد: '
+        f'<b dir="ltr">{_stab["growth_pct"]:+.1f}%</b> '
+        f'تموز–تشرين الثاني {latest} مقابل {prev} '
+        f'({_fmt(_stab["latest"])} مقابل {_fmt(_stab["prev"])} نداء، '
+        f'أشهر كاملة)</div>'
+        f'<div class="l caveat">⚠ تحذير تغطية: رقم العنوان أعلاه يقارن '
+        f'بسنة أساس ({prev}) صعد فيها رصد AIS داخل السنة نفسها، فيخلط '
+        f'نمواً مرئياً بانكشاف تغطية AIS بنسب غير معروفة — لا يُقرأ '
+        f'نمواً فعلياً وحده؛ مقارنة ما بعد الاستقرار أعلاه هي الأقرب '
+        f'للنمو المرئي.</div>'
+        if _stab else
+        f'<div class="l caveat">⚠ تحذير تغطية: قد يعكس نمو المرئي '
+        f'تغيّر تغطية AIS لا الحركة وحدها.</div>')
 
     audit_rows = "".join(
         f'<tr><td>{_esc(a["label"])}</td><td class="num">{_fmt(a["official"])}</td>'
@@ -764,7 +821,7 @@ def render_site(s):
     <div class="kpi hot"><div class="n">{_fmt(totals[latest])}</div>
       <div class="l">نداء مرئي في {latest} حتى <span dir="ltr">{_esc(s['date_max'])}</span></div></div>
     <div class="kpi"><div class="n" dir="ltr">{growth:+.1f}%</div>
-      <div class="l">{growth_label}</div></div>
+      <div class="l">{growth_label}</div>{growth_caveat}</div>
     <div class="kpi"><div class="n">{_fmt(totals[years[-3]])}</div>
       <div class="l">نداء مرئي في {years[-3]} (سنة كاملة)</div></div>
     <div class="kpi"><div class="n">{_fmt(s['rows'])}</div>
