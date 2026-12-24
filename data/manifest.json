@@ -33,13 +33,13 @@
   },
   {
    "path": "index.html",
-   "sha256": "d1ef5ada1b938952eb1e5fc70f6e774ef7f30d11025ee5d3404add1987983fde",
-   "size": 69147
+   "sha256": "8eb99100822f89b46adea9cb4b9ee77ae062da8f8aaee8710afd7825c0d48c36",
+   "size": 69897
   },
   {
    "path": "site/index.html",
-   "sha256": "d1ef5ada1b938952eb1e5fc70f6e774ef7f30d11025ee5d3404add1987983fde",
-   "size": 69147
+   "sha256": "8eb99100822f89b46adea9cb4b9ee77ae062da8f8aaee8710afd7825c0d48c36",
+   "size": 69897
   },
   {
    "path": "data/raw/unctad_lsci_plsci_2026-12-23.json",
