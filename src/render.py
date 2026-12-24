@@ -317,10 +317,13 @@ def _unctad_section(s):
     متأخر عن بيانات AIS حتى <span dir="ltr">{_esc(s.get('date_max',''))}</span>، فلا تُقارن الأرباع الجزئية الأحدث به.</p></div>""") if crows else ""
     rank_note=f"ترتيب عالمي {last['rank']}" + (f" (كان {prev_q['rank']} في {prev_q['quarter']})" if prev_q and prev_q.get('rank') else "")
     return f"""<section aria-labelledby="unctad-h">
-    <h2 class="sec" id="unctad-h">شاهد ثانٍ مستقل: ربط الحاويات UNCTAD</h2>
+    <h2 class="sec" id="unctad-h">مصدر مختلف النطاق: ربط الحاويات UNCTAD</h2>
     <p class="sub2">مؤشرا LSCI (سوريا، مستوى بلد) وPLSCI (ميناء) الربعيان من جداول خطوط MDS Transmodal عبر UNCTADstat —
-    مصدر مختلف تماماً عن إشارة AIS، فيؤكد الاتجاه أو يناقضه بلا إعادة نشر، وحكمه الصريح في الجدول أدناه.
-    حاويات فقط؛ مستويات LSCI وPLSCI لا تُقارن مباشرة بين بلد وميناء.{stale}</p>
+    ليس شاهداً ثانياً مستقلاً على أرقام AIS: نطاقه مختلف (حاويات فقط، ربعي،
+    سعة خطوط مجدولة) عن نداءات AIS اليومية المرئية بكل الأنواع، فلا يؤكد
+    مجاميع AIS ولا ينفيها؛ أقصى ما يقارَن بحذر هو اتجاه الحاويات، وحكمه
+    الصريح ميناءً بميناء في الجدول أدناه.
+    مستويات LSCI وPLSCI لا تُقارن مباشرة بين بلد وميناء.{stale}</p>
     <div class="kpis">
       <div class="kpi hot"><div class="n">{last['index']:.1f}</div>
         <div class="l">LSCI سوريا — {last['quarter']} · {rank_note}</div></div>
