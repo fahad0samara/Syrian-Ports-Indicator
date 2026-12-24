@@ -395,15 +395,25 @@ def test_site_unctad_and_derived_sections():
     readme = (R / "README.md").read_text()
     assert "مصدر مختلف النطاق" in readme
     assert "شاهد ثانٍ مستقل**" not in readme
-    assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج IMF" in h
+    assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج صندوق النقد الدولي (IMF)" in h
     assert "أكبر حصة من المرئي" in h
     assert "طن تقديري (استيراد+تصدير)/نداء" in h
     for v in summary()["derived"]["ports"].values():
         if v["tanker_last_visible_date"]:
             assert v["tanker_last_visible_date"] in h
-            assert f"قبل {v['tanker_days_since_last_visible']} يوماً" in h
+            assert re.search(rf"قبل {v['tanker_days_since_last_visible']} (يوماً|أيام)", h)
         else:
             assert "لا ناقلة مرئية في كامل السلسلة" in h
+    # Arabic-first explanations (design audit 2026-12-24): AIS/LSCI/
+    # PLSCI expanded at first use, freshness line at top, correct
+    # Arabic day plurals, machine file only in the footer
+    assert "نظام التعريف الآلي للسفن" in h
+    assert "مؤشر اتصال خطوط الشحن البحري للحاويات LSCI" in h
+    assert "على مستوى الميناء PLSCI" in h
+    assert "آخر تحديث" in h and summary()["fetched_at"][:10] in h
+    assert not re.search(r"\d+ يوم رصد", h)
+    assert h.count("summary.json") == 1
+    assert h.index("summary.json") > h.index("<footer")
     u = summary()["unctad"]["data"]
     # the site shows the summary's own latest values, whatever they are
     assert f"{u['lsci_syria'][-1]['index']:.1f}" in h

@@ -20,6 +20,25 @@ def _fmt(n):
     return f"{int(round(n)):,}"
 
 
+def _days_word(n):
+    """Arabic day-count wording: 0 لا أيام, 1 يوم واحد, 2 يومان,
+    3-10 أيام, 11+ يوماً (تمييز). Fixes «7 يوم رصد»-style plurals."""
+    if n is None:
+        return "—"
+    if float(n) != int(n):
+        return f"{'%g' % n} يوم"
+    n = int(n)
+    if n == 0:
+        return "لا أيام"
+    if n == 1:
+        return "يوم واحد"
+    if n == 2:
+        return "يومان"
+    if 3 <= n <= 10:
+        return f"{n} أيام"
+    return f"{n} يوماً"
+
+
 def _esc(s):
     return html.escape(str(s), quote=True)
 
@@ -317,8 +336,11 @@ def _unctad_section(s):
     متأخر عن بيانات AIS حتى <span dir="ltr">{_esc(s.get('date_max',''))}</span>، فلا تُقارن الأرباع الجزئية الأحدث به.</p></div>""") if crows else ""
     rank_note=f"ترتيب عالمي {last['rank']}" + (f" (كان {prev_q['rank']} في {prev_q['quarter']})" if prev_q and prev_q.get('rank') else "")
     return f"""<section aria-labelledby="unctad-h">
-    <h2 class="sec" id="unctad-h">مصدر مختلف النطاق: ربط الحاويات UNCTAD</h2>
-    <p class="sub2">مؤشرا LSCI (سوريا، مستوى بلد) وPLSCI (ميناء) الربعيان من جداول خطوط MDS Transmodal عبر UNCTADstat —
+    <h2 class="sec" id="unctad-h">مصدر مختلف النطاق: ربط الحاويات عند الأونكتاد (UNCTAD)</h2>
+    <p class="sub2">مؤشر اتصال خطوط الشحن البحري للحاويات LSCI (سوريا، مستوى بلد)
+    ونظيره على مستوى الميناء PLSCI، وهما مؤشران ربعيان من جداول خطوط شركة
+    <span dir="ltr">MDS Transmodal</span> عبر مركز بيانات الأمم المتحدة للتجارة
+    والتنمية (الأونكتاد) —
     ليس شاهداً ثانياً مستقلاً على أرقام AIS: نطاقه مختلف (حاويات فقط، ربعي،
     سعة خطوط مجدولة) عن نداءات AIS اليومية المرئية بكل الأنواع، فلا يؤكد
     مجاميع AIS ولا ينفيها؛ أقصى ما يقارَن بحذر هو اتجاه الحاويات، وحكمه
@@ -339,11 +361,12 @@ def _unctad_section(s):
       <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38bdf8"></span> اللاذقية PLSCI</span>
       <span class="chip"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b35e"></span> طرطوس PLSCI</span>
     </div>{_lsci_chart(lsci,plsci)}
-    <p class="tbl-note">{gap_note}المصدر: مركز بيانات <span dir="ltr">United Nations Trade and Development Data Hub</span>
-    (<span dir="ltr">UNCTADstat US.LSCI / US.PLSCI</span>، بناءً على بيانات <span dir="ltr">MDS Transmodal</span>)،
+    <p class="tbl-note">{gap_note}المصدر: مركز بيانات الأمم المتحدة للتجارة والتنمية
+    (الأونكتاد؛ سلسلتا <span dir="ltr">US.LSCI / US.PLSCI</span> بناءً على بيانات
+    <span dir="ltr">MDS Transmodal</span>)،
     بترخيص <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>؛
-    القيم المعروضة مشتقة/محوّلة من السلسلة المصدر. · <a href="https://unctadstat.unctad.org/EN/About.html" target="_blank" rel="noopener">United Nations Trade and Development Data Hub</a>
-    · سُحب <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> · بصمة الخام <span dir="ltr">{_esc(u['raw_sha256'][:16])}…</span></p></div>
+    القيم المعروضة مشتقة/محوّلة من السلسلة المصدر. · <a href="https://unctadstat.unctad.org/EN/About.html" target="_blank" rel="noopener">مركز بيانات الأونكتاد</a>
+    · سُحبت <span dir="ltr">{_esc(u['fetched_at'][:10])}</span> (بصمة الخام في تذييل الصفحة).</p></div>
     {conc}
   </section>"""
 
@@ -401,12 +424,12 @@ def _derived_section(s):
         # Observation rhythm, NOT supply security: the median of closed
         # gaps alone hid Latakia's 302-day open gap (methodology audit
         # 2026-12-23), so last-visible date + open gap lead the cell.
-        tanker_cell = f'{v["tanker_call_days_12m"]} يوم رصد/12 شهراً'
+        tanker_cell = f'{_days_word(v["tanker_call_days_12m"])} رصد/12 شهراً'
         if last_tanker:
             tanker_cell += (f'<br>آخر ناقلة مرئية <span dir="ltr">'
-                            f'{_esc(last_tanker)}</span> — قبل {since} يوماً '
+                            f'{_esc(last_tanker)}</span> — قبل {_days_word(since)} '
                             f'من <span dir="ltr">{_esc(d["as_of"])}</span> '
-                            f'(فجوة مفتوحة {since} يوماً)')
+                            f'(فجوة مفتوحة {_days_word(since)})')
         else:
             tanker_cell += '<br>لا ناقلة مرئية في كامل السلسلة'
             _ban = next((x for x in s.get("official_audit", [])
@@ -417,8 +440,8 @@ def _derived_section(s):
                                 f'فترة المقارنة — غياب إشارة، لا غياب إمداد</small>')
         if median:
             tanker_cell += (f'<br><small>وسيط فجوة مغلقة '
-                            f'{"%g" % median} يوم'
-                            + (f' · أطول فجوة مغلقة {longest} يوماً'
+                            f'{_days_word(median)}'
+                            + (f' · أطول فجوة مغلقة {_days_word(longest)}'
                                if longest else '') + '</small>')
         rows+=(f'<tr><td><span class="pr-dot" style="display:inline-block;background:{colour}"></span> {ar}{warn}</td>'
                f'<td class="num">{_fmt(v["calls"])}</td>'
@@ -446,7 +469,7 @@ def _derived_section(s):
     <h2 class="sec" id="derived-h">مشتقات من نفس البيانات</h2>
     <p class="sub2">حصة الأنواع من المرئي والطن لكل نداء لسنة {d['ports']['port26']['year']} حتى <span dir="ltr">{_esc(d['as_of'])}</span> (سنة جزئية)،
     ومقارنة آخر 13 أسبوعاً بالفترة نفسها قبل 52 أسبوعاً، وإيقاع رصد أيام نداء الناقلات آخر 12 شهراً.
-    الأطنان <b>تقديرية بنموذج IMF من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة،
+    الأطنان <b>تقديرية بنموذج صندوق النقد الدولي (IMF) من تغيّر الغاطس</b> — لا حمولة فعلية ولا تجارة،
     وتختلف بتركيب أنواع السفن بين الموانئ.</p>
     <div class="panel tbl-scroll"><table><caption>مؤشرات مشتقة لكل ميناء — حتى <span dir="ltr">{_esc(d['as_of'])}</span></caption>
       <thead><tr><th>الميناء</th><th class="num">نداءات السنة</th><th>أكبر حصة من المرئي</th>
@@ -456,7 +479,7 @@ def _derived_section(s):
     <span dir="ltr">{w_prev_start}..{w_prev_end}</span> (91 يوماً لكلتيهما، إزاحة 52 أسبوعاً بالضبط لا سنة تقويمية).
     الساحل كله: {_fmt(c['calls'])} نداء مقابل {_fmt(c['prev_year'])}
     (<span dir="ltr">≈{c['yoy_pct']:+.0f}%</span>) — نمو المرئي قد يعكس تغيّر تغطية AIS لا الحركة وحدها.
-    الطن/نداء مقرّب إلى عُشر ألف لأن القيم الشهرية تتأرجح ضعفاً؛ العدد الدقيق في summary.json للآلة.{quantum_note}
+    الطن/نداء مقرّب إلى عُشر ألف لأن القيم الشهرية تتأرجح ضعفاً؛ العدد الدقيق في ملف البيانات الآلي (تذييل الصفحة).{quantum_note}
     إيقاع رصد الناقلات ليس مقياساً للإمداد: وسيط الفجوات المغلقة وحده يخفي الفجوة المفتوحة
     منذ آخر ناقلة مرئية، لذلك تُعرض معاً دائماً؛ وبانياس ناقص بشدة كما في تدقيق الفجوة.</p></div>
   </section>"""
@@ -695,7 +718,7 @@ def render_site(s):
         for a in s.get("official_audit", []))
     audit_table = (
         '<div class="panel"><table><caption>تدقيق الفجوة: الرسمي مقابل المرئي بـAIS'
-        ' (هيئة الموانئ عبر SANA)</caption><thead><tr><th>الفترة</th>'
+        ' (هيئة الموانئ عبر وكالة سانا SANA)</caption><thead><tr><th>الفترة</th>'
         '<th class="num">رسمي</th><th class="num">مرئي بـAIS</th>'
         '<th class="num">تغطية</th><th>ملاحظة الفترة</th></tr></thead>'
         f'<tbody>{audit_rows}</tbody></table></div>') if audit_rows else ""
@@ -712,13 +735,13 @@ def render_site(s):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#04141b">
 <title>مؤشر الموانئ السورية — نداءات مرئية بـAIS</title>
-<meta name="description" content="حركة الموانئ السورية المرئية بإشارات AIS: اللاذقية وطرطوس وبانياس، من بيانات IMF PortWatch.">
+<meta name="description" content="حركة الموانئ السورية المرئية بإشارات AIS (نظام التعريف الآلي للسفن): اللاذقية وطرطوس وبانياس، من بيانات منصة PortWatch لصندوق النقد الدولي.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304141b'/%3E%3Ccircle cx='16' cy='13' r='5' fill='none' stroke='%232dd4bf' stroke-width='2.5'/%3E%3Cpath d='M5 24c4-3 7 2 11 0s7 2 11 0' stroke='%2338bdf8' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>{CSS}</style></head><body>
 <header class="topbar"><div class="wrap">
   <div class="brand"><span class="live"></span>مؤشر الموانئ السورية</div>
   <div class="spacer"></div>
-  <span class="chip hide-s"><b>IMF PortWatch</b></span>
+  <span class="chip hide-s">منصة <b>PortWatch</b> لصندوق النقد الدولي (IMF)</span>
   <span class="chip">البيانات حتى <b dir="ltr">{_esc(s['date_max'])}</b></span>
 </div></header>
 
@@ -726,9 +749,15 @@ def render_site(s):
   <div class="head"><div>
     <p class="eyebrow">نداءات مرئية بإشارات AIS · اللاذقية · بانياس · طرطوس</p>
     <h1>كم سفينة ترى الإشارة على الساحل السوري؟</h1>
-    <p class="lede">وحدة رصد لحركة الموانئ الثلاثة من إشارات AIS الفضائية.
+    <p class="lede">وحدة رصد لحركة الموانئ الثلاثة من إشارات
+    <b>AIS — نظام التعريف الآلي للسفن</b>: إشارات تبثّها السفينة بهويتها
+    وموقعها وتلتقطها محطات وأقمار، فترى السفنَ المُرسِلة فقط.
     المؤشر يقيس <b>ما تراه الإشارة</b> — لا الحركة الفعلية ولا التجارة —
     والفجوة عن الأرقام الرسمية منشورة لا مخفية.</p>
+    <p class="sub2">آخر تحديث: سُحبت البيانات في <span dir="ltr">{_esc(s['fetched_at'][:10])}</span>
+    وأحدث يوم رصد فيها <span dir="ltr">{_esc(s['date_max'])}</span>؛ مصدر
+    PortWatch يتأخر عادةً نحو خمسة أيام عن اليوم، والتحديث التالي أسبوعي
+    كل اثنين — فالفارق تأخّر مصدر، لا تجمّد.</p>
   </div></div>
 
   <div class="kpis">
@@ -768,7 +797,7 @@ def render_site(s):
       <div class="panel"><table><caption>آخر 12 شهراً</caption>
         <thead><tr><th>الشهر</th><th class="num">اللاذقية</th><th class="num">بانياس</th>
         <th class="num">طرطوس</th><th class="num">المجموع</th></tr></thead>
-        <tbody>{mrows}</tbody></table>{f'<p class="tbl-note">شهر {last_month} جزئي حتى <span dir="ltr">{_esc(date_max)}</span> ({month_days} يوماً) فلا يُقارن بشهر كامل.</p>' if month_partial else ''}</div>
+        <tbody>{mrows}</tbody></table>{f'<p class="tbl-note">شهر {last_month} جزئي حتى <span dir="ltr">{_esc(date_max)}</span> ({_days_word(month_days)}) فلا يُقارن بشهر كامل.</p>' if month_partial else ''}</div>
     </div>
   </section>
 
@@ -782,7 +811,7 @@ def render_site(s):
       <div class="panel"><h3>ما يقيسه</h3><ul>
         <li><b>نداءات مرئية بـAIS</b> لكل ميناء وكل نوع سفينة؛ المصدر يومي منذ {years[0]} ويُنشر هنا مجمّعاً شهرياً/سنوياً ومشتقات، لا صفوفاً يومية خاماً.</li>
         <li><b>اتجاه الحركة المرصودة</b> عبر الزمن، بسلسلة مستقلة لكل ميناء.</li>
-        <li>حجوم استيراد/تصدير <b>تقديرية بنموذج IMF</b> — لا حمولة فعلية.</li>
+        <li>حجوم استيراد/تصدير <b>تقديرية بنموذج صندوق النقد الدولي (IMF)</b> — لا حمولة فعلية.</li>
       </ul></div>
       <div class="panel"><h3>ما لا يقيسه</h3><ul>
         <li>قيمة البضائع أو وزنها الفعلي أو نوعها.</li>
@@ -801,10 +830,10 @@ def render_site(s):
 <footer><div class="wrap">
   <span dir="ltr">Sources: Kpler; UN Global Platform; <a href="https://portwatch.imf.org" target="_blank" rel="noopener">IMF PortWatch (portwatch.imf.org)</a></span>
   <span>بيانات مجمّعة محوّلة إلى مؤشر مرئي بـAIS (تجميع شهري/سنوي ومشتقات)؛ الخام اليومي لا يُعاد نشره في الشجرة الحالية (مشتقات فقط)؛ التزامات ما قبل إزالته في 2026-12-23 ما زالت تحمله في تاريخ git مع بلاطات Esri مضمّنة قديمة، وبقاؤهما موثق في README ولا يُعاد استخدامهما. إعادة الاستخدام بشروط <a href="https://www.imf.org/en/about/copyright-and-terms" target="_blank" rel="noopener">IMF</a>، والتجاري بإذن مسبق عبر <span dir="ltr">copyright@imf.org</span>.</span>
-  <span dir="ltr">Source: United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI) — <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>.</span>
+  <span>مصدر مؤشري الربط: مركز بيانات الأمم المتحدة للتجارة والتنمية (الأونكتاد) — <span dir="ltr">United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI)</span>، <a href="https://creativecommons.org/licenses/by/3.0/igo/" target="_blank" rel="noopener">CC BY 3.0 IGO</a>.</span>
   <span dir="ltr">Imagery: Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) — CC BY 4.0.</span>
   <span class="spacer"></span>
-  <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة مصدر الخام <span dir="ltr">{_esc(s['raw_sha256'][:16])}…</span></span>
+  <span>سُحبت البيانات <span dir="ltr">{_esc(s['fetched_at'][:10])}</span> · بصمة مصدر الخام <span dir="ltr">{_esc(s['raw_sha256'][:16])}…</span>{f' · بصمة خام الأونكتاد <span dir="ltr">{_esc(s["unctad"]["raw_sha256"][:16])}…</span>' if s.get('unctad') else ''} · للآلة: <span dir="ltr">data/summary.json</span> (الأعداد الدقيقة غير المقرّبة)</span>
 </div></footer>
 
 <script>
