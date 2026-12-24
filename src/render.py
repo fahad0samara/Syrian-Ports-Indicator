@@ -249,6 +249,36 @@ def _data(s):
                      "baniasAis": int(ban["ais_visible"])}}
 
 
+def _coverage_year_rows(s):
+    """Server-rendered Table 1 rows: visible index per year, and a
+    coverage percentage ONLY where a same-scope, same-period official
+    denominator exists. A missing denominator renders as an explicit
+    'no official denominator', never as an estimated percentage."""
+    block = s.get("ais_coverage_by_year") or {}
+    rows = []
+    for r in block.get("years") or []:
+        year = r["year"] + (f" (جزئي حتى {s.get('date_max', '')})"
+                            if r.get("partial") else "")
+        if r.get("coverage_pct") is not None:
+            coverage = (f"{r['coverage_pct']:.1f}% "
+                        f"({_fmt(r['ais_visible_latakia_tartus'])} من "
+                        f"{_fmt(r['official_latakia_tartus'])})")
+            cov_cls = ""
+        else:
+            coverage = "— لا مقام رسمي"
+            cov_cls = ' class="warn"'
+        index = (f"{r['index_latakia_tartus_base100']:.1f}"
+                 if r.get("index_latakia_tartus_base100") is not None
+                 else "—")
+        rows.append(
+            f"<tr><td>{year}</td>"
+            f"<td>{_fmt(r['ais_visible_latakia_tartus'])}</td>"
+            f"<td>{index}</td>"
+            f"<td>{_signed_pct(r.get('yoy_visible_latakia_tartus_pct'))}</td>"
+            f"<td{cov_cls}>{coverage}</td></tr>")
+    return "".join(rows)
+
+
 def render_site(s):
     data = _data(s)
     yearly = data["yearly"]
@@ -364,6 +394,11 @@ def render_site(s):
     map_years = years[-3:]
     while len(map_years) < 3:
         map_years.insert(0, map_years[0])
+    cov_block = s.get("ais_coverage_by_year") or {}
+    jump = cov_block.get("jump_2024_2025") or {}
+    jump_monthly = jump.get("monthly_coast_2025") or {}
+    two_year = next((a for a in audit
+                     if a.get("id") == "two_years_lat_tart"), {})
     subs = {
         "__DATA_JSON__": json.dumps(data, ensure_ascii=False),
         "__DATE_MAX__": date_max,
@@ -402,6 +437,26 @@ def render_site(s):
         "__COVERAGE_H1__": f"{audit0['coverage_pct']:.1f}%",
         "__AIS_H1__": _fmt(audit0["ais_visible"]),
         "__OFF_H1__": _fmt(audit0["official"]),
+        "__COVERAGE_2Y__": (f"{two_year['coverage_pct']:.1f}%"
+                            if two_year else "—"),
+        "__AIS_2Y__": _fmt(two_year.get("ais_visible") or 0),
+        "__OFF_2Y__": _fmt(two_year.get("official") or 0),
+        "__BANIAS_COVERAGE__": f"{ban.get('coverage_pct') or 0:.1f}%",
+        "__COVERAGE_YEAR_ROWS__": _coverage_year_rows(s),
+        "__COV_BASE_YEAR__": cov_block.get("index_base_year") or base_y,
+        "__JUMP_LT_FROM__": _fmt(jump.get("latakia_tartus_from") or 0),
+        "__JUMP_LT_TO__": _fmt(jump.get("latakia_tartus_to") or 0),
+        "__JUMP_LT_PCT__": _signed_pct(
+            jump.get("latakia_tartus_change_pct")),
+        "__JUMP_COAST_FROM__": _fmt(jump.get("coast_from") or 0),
+        "__JUMP_COAST_TO__": _fmt(jump.get("coast_to") or 0),
+        "__JUMP_COAST_PCT__": _signed_pct(jump.get("coast_change_pct")),
+        "__JUMP_TARTUS_SHARE__": (
+            f"{jump['tartus_share_of_coast_change_pct']:.1f}%"
+            if jump.get("tartus_share_of_coast_change_pct") is not None
+            else "—"),
+        "__RAMP_2025_JAN__": _fmt(jump_monthly.get("2025-01") or 0),
+        "__RAMP_2025_JUL__": _fmt(jump_monthly.get("2025-07") or 0),
         "__LSCI__": f"{lsci['index']:.1f}",
         "__LSCI_YOY__": _signed_pct(lsci.get("yoy_pct")),
         "__LSCI_QOQ__": _signed_pct(lsci.get("qoq_pct")),
@@ -655,6 +710,14 @@ footer a{color:#ffd9a8}
         <svg class="chart" id="auditChart" viewBox="0 0 860 300" role="img" aria-label="الأرقام الرسمية مقابل النداءات المرئية بـ AIS في ثلاث فترات مقارنة"></svg>
         <p class="src"><b>المصدر:</b> هيئة الموانئ عبر SANA (الرسمي)، وIMF PortWatch (المرئي). <b>ملاحظة:</b> مقارنة بانياس ناقلة بناقلة، ونتيجتها صفر. ظهرت هناك __BANIAS_ALL_TYPES__ نداءً لأنواع أخرى في الفترة نفسها، وهي خارج هذه المقارنة.</p>
       </figure>
+      <h3>التغطية سنةً بسنة: ما يمكن حسابه وما لا يمكن</h3>
+      <p>التغطية هي المرئي بـ AIS مقسوماً على الرسمي، للنطاق والفترة نفسيهما تماماً. الأرقام الرسمية المتاحة لهذا المشروع ليست سنوية: نصف سنة مطابق تماماً (النصف الأول من __LATEST_YEAR__: __AIS_H1__ مرئياً من __OFF_H1__ رسمياً، أي __COVERAGE_H1__)، ومجموع «سنتين» بلا حدود دقيقة (__AIS_2Y__ من __OFF_2Y__، أي نحو __COVERAGE_2Y__ تقريبياً)، وناقلات بانياس في فترة السنتين (__BANIAS_AIS__ من __BANIAS_OFFICIAL__، أي __BANIAS_COVERAGE__). لا يوجد بينها مقام رسمي لأي سنة تقويمية وحدها، فلا تُحسب نسبة تغطية لأي سنة منفردة من البيانات المتاحة، ولا تُقدَّر بتقسيم مجموع السنتين أو بتعميم نسبة نصف السنة على سنوات أخرى — لأن التغطية نفسها هي ما تغيّر. ما يُعرض بدلاً من ذلك لكل سنة هو مؤشر النداءات المرئية، مع إعلان غياب المقام صراحة في الجدول.</p>
+      <div class="tbl-wrap"><table class="tbl" id="coverageYearTable">
+        <caption><span class="fig-no">الجدول ١ •</span> مؤشر النداءات المرئية وتغطية AIS، سنةً بسنة</caption>
+        <thead><tr><th>السنة</th><th>مرئي AIS — اللاذقية وطرطوس</th><th>مؤشر المرئي (__COV_BASE_YEAR__ = 100)</th><th>تغيّر المرئي سنوياً</th><th>تغطية AIS (مرئي ÷ رسمي السنة)</th></tr></thead>
+        <tbody>__COVERAGE_YEAR_ROWS__</tbody>
+      </table></div>
+      <p class="note"><b>تحذير — قفزة 2025:</b> صعد مرئي اللاذقية وطرطوس من __JUMP_LT_FROM__ نداءً في __COV_BASE_YEAR__ إلى __JUMP_LT_TO__ في 2025 (__JUMP_LT_PCT__)، والساحل كله من __JUMP_COAST_FROM__ إلى __JUMP_COAST_TO__ (__JUMP_COAST_PCT__)، وطرطوس وحدها __JUMP_TARTUS_SHARE__ من زيادة الساحل. جزء من هذه القفزة سفن عادت تشغّل إشارة AIS أو دخلت نطاق الالتقاط، لا سفن جديدة كلها؛ ونسبة كلٍّ منهما غير معروفة من البيانات المتاحة. داخل 2025 نفسها صعد المرئي الشهري على الساحل من __RAMP_2025_JAN__ نداءً في كانون الثاني إلى __RAMP_2025_JUL__ في تموز، وهو نمط انكشاف تغطية خلال السنة لا قفزة حركة في شهر واحد. لذلك المؤشر أعلاه مؤشر ظهور في الإشارة، لا مؤشر حركة فعلية، وصفّ السنة الأخيرة جزئي حتى __DATE_MAX__ فلا يُقارن تغيّره السنوي بسنة كاملة. بانياس خارج نطاق المؤشر لأن ناقلاته غير مرئية أصلاً؛ تغطيته في فترة السنتين __BANIAS_COVERAGE__ كما في الشكل أعلاه. يُحسب عمود التغطية تلقائياً متى توفّر رقم رسمي لسنة تقويمية كاملة بالنطاق نفسه.</p>
     </section>
 
     <section id="unctad">
@@ -682,6 +745,7 @@ footer a{color:#ffd9a8}
         <div><h3>خارج النطاق</h3><ul>
           <li>قيمة البضائع أو وزنها الفعلي أو تركيبها.</li>
           <li>السفن مطفأة الإشارة، وهي كثيرة؛ ناقلات بانياس أوضح حالة.</li>
+          <li>نسبة تغطية AIS لكل سنة منفردة: لا مقام رسمي سنوي في البيانات المتاحة، فتُعرض فترات المقارنة المتوفرة ومؤشر المرئي السنوي فقط (الجدول ١).</li>
           <li>التجارة البرية والاستهلاك المحلي وأي نشاط عسكري.</li>
         </ul></div>
       </div>

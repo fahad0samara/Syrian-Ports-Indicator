@@ -925,3 +925,109 @@ def test_concordance_tonnes_and_13w_window_on_site():
                 assert abs(v["est_import_tonnes_per_call"]
                            + v["est_export_tonnes_per_call"]
                            - v["est_tonnes_per_call"]) <= 2
+
+
+def test_ais_coverage_by_year_index_without_fabricated_coverage():
+    # Partner request 2026-12-24: coverage per calendar year. The
+    # available official denominators are a half-year and imprecise
+    # two-year totals -- no calendar-year denominator exists, so the
+    # published block must carry the visible index per year and an
+    # explicit null coverage, never a split/extrapolated percentage.
+    s = summary()
+    block = s["ais_coverage_by_year"]
+    rows = {r["year"]: r for r in block["years"]}
+    years = sorted({r["month"][:4] for r in s["monthly"]})
+    assert sorted(rows) == years
+    base = block["index_base_year"]
+    assert base in rows
+    base_lt = rows[base]["ais_visible_latakia_tartus"]
+    prev_lt = None
+    for year in years:
+        r = rows[year]
+        lt = sum(m["portcalls"] for m in s["monthly"]
+                 if m["month"][:4] == year
+                 and m["portid"] in ("port26", "port2227"))
+        coast = sum(m["portcalls"] for m in s["monthly"]
+                    if m["month"][:4] == year)
+        assert abs(r["ais_visible_latakia_tartus"] - lt) < 0.5
+        assert abs(r["ais_visible_coast"] - coast) < 0.5
+        assert abs(r["ais_visible_banias"] - (coast - lt)) < 0.5
+        assert r["index_latakia_tartus_base100"] == round(
+            100 * lt / base_lt, 1)
+        if prev_lt and not r["partial"]:
+            assert r["yoy_visible_latakia_tartus_pct"] == round(
+                100 * (lt / prev_lt - 1), 1)
+        # Coverage only from an exact Jan-Dec official denominator.
+        exact = [o for o in build.OFFICIAL
+                 if o.get("months") == [f"{year}-{m:02d}"
+                                         for m in range(1, 13)]
+                 and set(o["ports"]) == {"port26", "port2227"}
+                 and o.get("visible_field", "portcalls") == "portcalls"]
+        if exact:
+            assert r["official_latakia_tartus"] == exact[0]["official"]
+            assert r["coverage_pct"] == round(
+                100 * lt / exact[0]["official"], 1)
+        else:
+            assert r["official_latakia_tartus"] is None
+            assert r["coverage_pct"] is None
+            assert "لا مقام رسمي" in r["coverage_status_ar"]
+        prev_lt = lt
+    latest = rows[years[-1]]
+    if s["date_max"][5:] != "12-31":
+        assert latest["partial"] is True
+        # partial year never gets a full-year YoY in this table
+        assert latest["yoy_visible_latakia_tartus_pct"] is None
+    # 2025 jump decomposition recomputes from the monthly derivatives
+    if "2024" in rows and "2025" in rows:
+        jump = block["jump_2024_2025"]
+        assert jump["coast_from"] == rows["2024"]["ais_visible_coast"]
+        assert jump["coast_to"] == rows["2025"]["ais_visible_coast"]
+        assert abs(sum(jump["change_by_port"].values())
+                   - jump["coast_change"]) < 0.5
+        tartus = build.PORTS["port2227"]
+        assert jump["tartus_share_of_coast_change_pct"] == round(
+            100 * jump["change_by_port"][tartus]
+            / jump["coast_change"], 1)
+        for month, total in jump["monthly_coast_2025"].items():
+            assert abs(total - sum(
+                m["portcalls"] for m in s["monthly"]
+                if m["month"] == month)) < 0.5
+    # Site: Table 1 with every year's index, explicit missing
+    # denominator, and the 2025 signal-return warning adjacent.
+    h = (R / "site/index.html").read_text()
+    assert 'id="coverageYearTable"' in h and "الجدول ١" in h
+    assert "التغطية سنةً بسنة" in h
+    assert "عادت تشغّل إشارة AIS" in h and "لا سفن جديدة كلها" in h
+    assert h.count("لا مقام رسمي") >= len(
+        [r for r in rows.values() if r["coverage_pct"] is None])
+    for r in rows.values():
+        assert f"{r['index_latakia_tartus_base100']:.1f}" in h
+    # benchmark coverages shown are the summary's own, recomputed
+    for a in s["official_audit"]:
+        assert f"{a['coverage_pct']:.1f}%" in h
+
+
+def test_ais_coverage_by_year_exact_denominator_unlocks_coverage():
+    # Synthetic: a half-year denominator must NOT produce a yearly
+    # coverage; an exact Jan-Dec denominator must.
+    monthly = []
+    for year, per_month in (("2024", 10), ("2025", 20)):
+        for mo in range(1, 13):
+            for pid in build.PORTS:
+                monthly.append({"portid": pid,
+                                "month": f"{year}-{mo:02d}",
+                                "portcalls": float(per_month)})
+    half = [{"id": "h1", "ports": ["port26", "port2227"],
+             "months": [f"2025-{m:02d}" for m in range(1, 7)],
+             "official": 1000}]
+    block = build.ais_coverage_by_year(monthly, "2025-12-31", half)
+    assert all(r["coverage_pct"] is None for r in block["years"])
+    full = [{"id": "y2025", "ports": ["port26", "port2227"],
+             "months": [f"2025-{m:02d}" for m in range(1, 13)],
+             "official": 960}]
+    block = build.ais_coverage_by_year(monthly, "2025-12-31", full)
+    rows = {r["year"]: r for r in block["years"]}
+    # Latakia+Tartus 2025 visible = 2 ports * 12 * 20 = 480; 480/960
+    assert rows["2025"]["coverage_pct"] == 50.0
+    assert rows["2024"]["coverage_pct"] is None
+    assert rows["2025"]["index_latakia_tartus_base100"] == 200.0
