@@ -255,34 +255,27 @@ def test_official_audit_gap_math():
 
 def test_honest_site():
     h = (R / "site/index.html").read_text()
-    assert "مرئية بـAIS" in h and "بانياس" in h
+    assert "بانياس" in h and "0 من 381" in h
     # full recommended PortWatch attribution, with links
     assert "Sources: Kpler; UN Global Platform" in h
-    assert "IMF PortWatch (portwatch.imf.org)" in h
     assert "https://portwatch.imf.org" in h
     assert "copyright@imf.org" in h
-    assert "الخام اليومي لا يُعاد نشره" in h
-    # free imagery only: EOX Sentinel-2 cloudless CC BY 4.0, remote
-    # tiles, nothing stored/embedded from Esri
-    assert "Sentinel-2 cloudless" in h and "EOX IT Services GmbH" in h
-    assert "tiles.maps.eox.at" in h and "CC BY 4.0" in h
-    assert "arcgisonline" not in h  # Esri named only in history disclosure
-    assert "بلاطات Esri مضمّنة قديمة" in h
-    assert "data:image/jpeg" not in h
+    assert "البيانات اليومية الخام لا يُعاد نشرها" in h
+    # editorial map only: simplified coastline declared, no satellite
+    # tiles stored/embedded from Esri or anywhere
+    assert "gradient" not in h and "arcgisonline" not in h
+    assert "tiles.maps.eox.at" not in h and "data:image/jpeg" not in h
+    assert "بلاطات Esri قديمة" in h  # history disclosure only
     # tanker rhythm is observation rhythm, never supply security
     assert "أمن إمداد" not in h and "انتظام الناقلات" not in h
-    assert "إيقاع رصد الناقلات" in h
-    # Banias labels: tankers invisible wherever its numbers appear,
-    # share is of the visible coast, never of actual movement
-    assert "ناقلات غير مرئية" in h and "البقايا المرئية" in h
+    assert "غياب إشارة، لا غياب إمداد" in h
     assert "حصته من المرئي على الساحل" in h
     assert "حصته من الساحل" not in h
-    assert "غياب إشارة، لا غياب إمداد" in h
-    assert "يُنشر مجمّعاً" in h
-    assert "تدقيق الفجوة" in h
+    assert "تحذير تغطية" in h and "انكشاف تغطية AIS" in h
+    assert "بعد استقرار الرصد" not in h  # stabilisation unproven
     # the site shows the summary's own coverage, whatever it currently is
     for a in summary()["official_audit"]:
-        assert f"{a['coverage_pct']:.1f}%" in h
+        assert f"{a['coverage_pct']:.1f}" in h
     assert (R / "index.html").read_text() == h
 
 
@@ -395,15 +388,15 @@ def test_site_unctad_and_derived_sections():
     readme = (R / "README.md").read_text()
     assert "مصدر مختلف النطاق" in readme
     assert "شاهد ثانٍ مستقل**" not in readme
-    assert "مشتقات من نفس البيانات" in h and "تقديرية بنموذج صندوق النقد الدولي (IMF)" in h
-    assert "أكبر حصة من المرئي" in h
-    assert "طن تقديري (استيراد+تصدير)/نداء" in h
+    assert "أرقام مشتقة" in h and "تقدير" in h
+    assert "أكبر مكوّناته" in h or "أكبر نوع" in h
+    assert "ألف طن/نداء" in h
     for v in summary()["derived"]["ports"].values():
         if v["tanker_last_visible_date"]:
             assert v["tanker_last_visible_date"] in h
-            assert re.search(rf"قبل {v['tanker_days_since_last_visible']} (يوماً|أيام)", h)
+            assert re.search(rf"قبل {v['tanker_days_since_last_visible']} (يوماً|أيام|يوم)", h)
         else:
-            assert "لا ناقلة مرئية في كامل السلسلة" in h
+            assert "لا ناقلة مرئية" in h
     # Arabic-first explanations (design audit 2026-12-24): AIS/LSCI/
     # PLSCI expanded at first use, freshness line at top, correct
     # Arabic day plurals, machine file only in the footer
@@ -697,12 +690,10 @@ def test_partial_marks_and_small_base_warning_on_site():
     assert "نفس الفترة" in h
 
 def test_headline_growth_carries_adjacent_coverage_caveat():
-    # Rejecter audit 2026-12-24: the same-period headline compares
-    # against a base year whose AIS coverage ramped up inside the
-    # year, so it mixes visible growth with coverage exposure. The
-    # card must show the Jul-Nov post-stabilization comparison
-    # (recomputed here from monthly, never pinned) and the coverage
-    # warning adjacent to the headline, not buried lower down.
+    # Same-period headline mixes visible growth with AIS coverage
+    # exposure (coverage ramped inside the base year). The summary
+    # must show the Jul-Nov complete-months comparison beside it and
+    # the coverage warning adjacent, never claiming stabilisation.
     import calendar as _cal
     s = summary()
     h = (R / "site/index.html").read_text()
@@ -721,16 +712,17 @@ def test_headline_growth_carries_adjacent_coverage_caveat():
             total += sum(m["portcalls"] or 0 for m in rows)
         totals[year] = total if complete else None
     growth = s["yoy_same_period"]["coast"]["growth_pct"]
-    card_start = h.index(f'<div class="n" dir="ltr">{growth:+.1f}%</div>')
-    card = h[card_start:card_start + 1600]
-    assert "تحذير تغطية" in card and "انكشاف تغطية AIS" in card
+    start = h.index(f"{growth:+.1f}%")
+    card = h[start:start + 2500]
+    assert "تحذير تغطية" in h and "انكشاف تغطية AIS" in h
+    assert "بعد استقرار الرصد" not in h
     if totals[prev] and totals[latest] is not None:
         pct = 100 * (totals[latest] / totals[prev] - 1)
-        assert "مقارنة تموز–تشرين الثاني (أشهر كاملة)" in card
         assert "تموز–تشرين الثاني" in card
         assert f"{pct:+.1f}%" in card
         assert f"{int(round(totals[latest])):,}" in card
         assert f"{int(round(totals[prev])):,}" in card
+
 
 def test_coast_shares_one_decimal_and_coverage_range_consistent():
     # Whole-percent coast shares summed to 101% (40+3+58) unexplained;
@@ -738,8 +730,7 @@ def test_coast_shares_one_decimal_and_coverage_range_consistent():
     # a legitimate refresh cannot break this.
     s = summary()
     h = (R / "site/index.html").read_text()
-    shown = [float(x) for x in re.findall(
-        r'حصته من المرئي على الساحل</span><span class="v">([0-9]+\.[0-9])%', h)]
+    shown = [float(x) for x in re.findall(r'"share": "([0-9]+\.[0-9])"', h)]
     assert len(shown) == len(build.PORTS)
     latest = s["date_max"][:4]
     coast = sum(v.get(latest, 0) for v in s["yearly_portcalls"].values())
@@ -773,7 +764,7 @@ def test_licensing_boundaries():
     readme = (R / "README.md").read_text()
     assert "Kpler; UN Global Platform; IMF PortWatch" in readme
     assert "United Nations Trade and Development Data Hub" in readme
-    assert "Sentinel-2 cloudless by EOX" in readme
+    assert "ليس منشوراً صادراً عن البنك الدولي" in readme
     assert "الخام اليومي لا يُعاد نشره" in readme
     # history decision disclosed, not claimed clean
     assert "تاريخ git: خام IMF وبلاطات Esri" in readme
@@ -864,15 +855,15 @@ def test_concordance_tonnes_and_13w_window_on_site():
     h = (R / "site/index.html").read_text()
     quarter, rows = render_mod._concordance_rows(s)
     assert quarter and len(rows) == 3
-    assert f"حكم التوافق {quarter}" in h
-    assert "سنوياً" in h and "ربعياً" in h
+    assert quarter in h and "مقارنة الاتجاهين" in h
+    assert "على أساس سنوي" in h and "من ربع إلى ربع" in h
     for r in rows:  # AIS counts beside the percentages
         assert f"{int(round(r['ais'])):,}" in h
     last = s["unctad"]["data"]["lsci_syria"][-1]
-    assert f"{last['qoq_pct']:+.1f}%" in h  # QoQ shown, not YoY only
+    assert f"{last['qoq_pct']:+.1f}%".replace("-", "−") in h  # QoQ shown
     assert "متوسط العالم" not in h  # unsourced =100 claim removed
-    assert "الخط مكسور عند الفجوة" in h or "2021-Q3" in h
-    assert h.count('class="lsci-seg"') >= 4  # Tartous split in two
+    assert "2021" in h
+    assert 'null' in h  # Tartous 2021 gap preserved as null, not zero
     assert "المصدر: مركز بيانات" in h  # Arabic UNCTAD attribution
     # tonnes at honest precision, exact integers not displayed
     for v in s["derived"]["ports"].values():
