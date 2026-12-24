@@ -473,14 +473,50 @@ def official_audit(monthly):
                      f"البسط {item['unit']} مرئية بـAIS فقط؛ نداءات كل "
                      f"الأنواع المرئية ({int(round(all_types))}) لا تدخل "
                      f"البسط لأنها ليست {item['unit']}")
+        exact = months is not None
+        raw_pct = (100 * visible / item["official"]
+                   if item["official"] else None)
+        # An official total whose period has no exact bounds ("two
+        # years") cannot support a tenth-of-a-point coverage figure:
+        # publish only a radical rounding (nearest ten points, "about
+        # seven tenths"), never the precise-looking ratio. The
+        # numerator and denominator themselves stay published.
+        if raw_pct is None:
+            coverage_pct, coverage_display = None, "—"
+        elif exact or raw_pct == 0:
+            coverage_pct = round(raw_pct, 1)
+            coverage_display = f"{coverage_pct:.1f}%"
+        else:
+            coverage_pct = float(round(raw_pct / 10) * 10)
+            _tenths = ["صفر", "عُشر", "عُشرين", "ثلاثة أعشار",
+                       "أربعة أعشار", "النصف", "ستة أعشار",
+                       "سبعة أعشار", "ثمانية أعشار", "تسعة أعشار",
+                       "الكل"][int(coverage_pct // 10)]
+            coverage_display = (f"نحو {_tenths} "
+                                f"(≈{coverage_pct:.0f}% تقريباً؛ فترة "
+                                "رسمية بلا حدود دقيقة)")
         out.append({**{k: item[k] for k in
                        ("id", "label", "official", "unit")},
                     "period_note": note,
+                    "period_exact": exact,
                     "ais_visible": visible,
                     "ais_visible_field": field,
                     "ais_visible_all_types": all_types,
-                    "coverage_pct": round(100 * visible / item["official"], 1)
-                    if item["official"] else None,
+                    "coverage_pct": coverage_pct,
+                    "coverage_pct_is_approx": bool(
+                        raw_pct and not exact),
+                    "coverage_display_ar": coverage_display,
+                    "numerator_unit_ar": (
+                        "ناقلة مرئية بـAIS" if field == "tanker"
+                        else "نداء AIS مرئي"),
+                    "denominator_unit_ar": (
+                        f"{item['unit']} في الرقم الرسمي (تعريف الوحدة "
+                        "الرسمية غير موثّق في المصدر المنشور؛ قد لا "
+                        "تطابق نداء AIS واحداً لواحد)"),
+                    "per_port_denominator_ar": (
+                        "لا مقام رسمي لكل ميناء على حدة في البيانات "
+                        "المتاحة، فلا نعرف توزيع الفجوة بين الميناءين"
+                        if len(item["ports"]) > 1 else ""),
                     "gap": item["official"] - visible})
     return out
 
@@ -1194,10 +1230,11 @@ def rebuild_from_summary():
         print("no raw snapshot and no data/summary.json", file=sys.stderr)
         return 1
     summary = json.loads(summary_path.read_text())
-    # Year-by-year coverage/index is a pure derivative of the
-    # published monthly aggregates: recompute it here too, so a
-    # checkout rebuild (and the weekly refresh) can never serve a
-    # stale or missing block.
+    # Derived audit blocks are pure derivatives of the published
+    # monthly aggregates: recompute them here too, so a checkout
+    # rebuild can never serve stale coverage figures.
+    if summary.get("monthly"):
+        summary["official_audit"] = official_audit(summary["monthly"])
     coverage_block = ais_coverage_by_year(
         summary.get("monthly") or [], summary.get("date_max"))
     if "ais_coverage_by_year" in summary:

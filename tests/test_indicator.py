@@ -249,8 +249,14 @@ def test_official_audit_gap_math():
         assert a["official"] == o["official"]  # the published reference
         assert a["ais_visible"] >= 0
         assert abs(a["ais_visible"] + a["gap"] - a["official"]) < 0.5
-        assert a["coverage_pct"] == round(
-            100 * a["ais_visible"] / a["official"], 1)
+        raw = 100 * a["ais_visible"] / a["official"]
+        if a["period_exact"] or raw == 0:
+            assert a["coverage_pct"] == round(raw, 1)
+            assert a["coverage_pct_is_approx"] is False
+        else:
+            assert a["coverage_pct"] == float(round(raw / 10) * 10)
+            assert a["coverage_pct_is_approx"] is True
+            assert f"{raw:.1f}%" not in a["coverage_display_ar"]
 
 
 def test_honest_site():
@@ -275,7 +281,8 @@ def test_honest_site():
     assert "بعد استقرار الرصد" not in h  # stabilisation unproven
     # the site shows the summary's own coverage, whatever it currently is
     for a in summary()["official_audit"]:
-        assert f"{a['coverage_pct']:.1f}" in h
+        assert a["coverage_display_ar"] in h
+    assert "69.2%" not in h
     assert (R / "index.html").read_text() == h
 
 
@@ -748,7 +755,8 @@ def test_headline_growth_carries_adjacent_coverage_caveat():
             total += sum(m["portcalls"] or 0 for m in rows)
         totals[year] = total if complete else None
     growth = s["yoy_same_period"]["coast"]["growth_pct"]
-    start = h.index(f"{growth:+.1f}%")
+    assert h.index("النمو الأقرب للمقارنة") < h.index(f"{growth:+.1f}%")
+    start = h.index("النمو الأقرب للمقارنة")
     card = h[start:start + 2500]
     assert "تحذير تغطية" in h and "انكشاف تغطية AIS" in h
     assert "بعد استقرار الرصد" not in h
@@ -779,10 +787,10 @@ def test_coast_shares_one_decimal_and_coverage_range_consistent():
     assert "بسبب التقريب" in h
     # README must state the same Latakia/Tartus coverage range as
     # AUDIT, not collapse it to its low end (~62% vs ~62-69%).
-    pat = r"~(\d+)–(\d+)% في اللاذقية/طرطوس"
-    readme = re.search(pat, (R / "README.md").read_text())
-    audit = re.search(pat, (R / "docs/AUDIT.md").read_text())
-    assert readme and audit and readme.groups() == audit.groups()
+    for doc in ("README.md", "docs/AUDIT.md"):
+        text = (R / doc).read_text()
+        assert "62.4%" in text and "نحو سبعة أعشار" in text
+        assert "69.2" not in text
 
 
 def test_licensing_boundaries():
@@ -1004,7 +1012,7 @@ def test_ais_coverage_by_year_index_without_fabricated_coverage():
         assert f"{r['index_latakia_tartus_base100']:.1f}" in h
     # benchmark coverages shown are the summary's own, recomputed
     for a in s["official_audit"]:
-        assert f"{a['coverage_pct']:.1f}%" in h
+        assert a["coverage_display_ar"] in h
 
 
 def test_ais_coverage_by_year_exact_denominator_unlocks_coverage():
@@ -1031,3 +1039,27 @@ def test_ais_coverage_by_year_exact_denominator_unlocks_coverage():
     assert rows["2025"]["coverage_pct"] == 50.0
     assert rows["2024"]["coverage_pct"] is None
     assert rows["2025"]["index_latakia_tartus_base100"] == 200.0
+
+
+def test_pedant_final_ports_items():
+    h = (R / "site/index.html").read_text()
+    readme = (R / "README.md").read_text()
+    audit_doc = (R / "docs/AUDIT.md").read_text()
+    assert "مدى حساسية النوافذ المجاورة" in h
+    for frag in ("حزيران–تشرين الثاني +27.2%", "آب–تشرين الثاني +27.7%",
+                 "أيلول–تشرين الثاني +31.0%"):
+        assert frag in h and frag.split(" ")[-1] in readme
+    assert h.index("+22.7%") < h.index("+60.5%")
+    assert "PORTS[j].id==='banias'&&v===0" in h and "'—'" in h
+    assert "v>0?el('circle'" in h and "لا نداء مرئياً" in h
+    assert "partialHatch" in h and "جزئي" in h
+    assert "مطبَّعة إلى 100" in h and "norm(DATA.unctad.lsci)" in h
+    assert "أكثر نداءات الحاويات المرئية على الساحل" in h
+    assert "ميناء الحاويات الرئيسي" not in h
+    assert "أكبر تغيّر مرئي على الساحل" in h
+    assert "أكبر تغيّر على الساحل" not in h
+    assert "2,909 أيام × 3 موانئ = 8,727" in audit_doc
+    assert "8,727 صف يومي" not in audit_doc
+    assert "590 نداء AIS مرئياً من 945 سفينة" in h
+    assert "لا مقام رسمي لكل ميناء على حدة" in h
+    assert "تعريف «السفينة» الرسمي غير موثّق" in h

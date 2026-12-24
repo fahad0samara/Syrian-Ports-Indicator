@@ -63,13 +63,14 @@ def _fmt(n):
     return f"{int(round(n)):,}"
 
 
-def _julnov(s, latest, prev):
-    """Jul-Nov complete-months comparison; None unless every month is
-    complete in both years (exact days, no duplicates, sane calls)."""
+def _julnov(s, latest, prev, months=range(7, 12)):
+    """Complete-months window comparison (default Jul-Nov); None
+    unless every month is complete in both years (exact days, no
+    duplicates, sane calls)."""
     totals = {}
     for year in (latest, prev):
         total = 0.0
-        for mo in range(7, 12):
+        for mo in months:
             month = f"{year}-{mo:02d}"
             month_rows = [m for m in s.get("monthly", [])
                           if m["month"] == month]
@@ -156,15 +157,15 @@ def _data(s):
     yoy = s.get("yoy_same_period") or {}
     detail = {}
     blurbs = {
-        "latakia": "ميناء الحاويات الرئيسي على الساحل: {calls} نداء مرئي "
+        "latakia": "أكثر نداءات الحاويات المرئية على الساحل: {calls} نداء مرئي "
                    "في {y}، أكبر مكوّناته سفن الحاويات. جزء من الزيادة "
                    "عن السنوات الماضية قد يعود إلى تحسّن الالتقاط بـ "
                    "AIS، لا إلى عدد السفن وحده.",
         "banias": "{calls} نداءً مرئياً فقط في {y}. لذلك رُسمت دائرته "
                   "على الخريطة فارغة ومتقطعة: الرقم الصغير لا يعني "
                   "ميناءً صغيراً.",
-        "tartus": "أكبر تغيّر على الساحل: {y2024} نداءً مرئياً في 2024، "
-                  "ثم {calls} في {y}، وهو الآن الأعلى بين الموانئ "
+        "tartus": "أكبر تغيّر مرئي على الساحل: {y2024} نداءً مرئياً في 2024، "
+                  "ثم {calls} في {y}، وهو الآن الأعلى مرئياً بين الموانئ "
                   "الثلاثة. لا يمكن تحديد كم من القفزة سفن إضافية وكم "
                   "منها بدء رصد الميناء فعلياً في 2025.",
     }
@@ -198,7 +199,12 @@ def _data(s):
               "official": a["official"], "unit": a.get("unit", ""),
               "ais": int(a["ais_visible"]),
               "allTypes": int(a.get("ais_visible_all_types") or 0),
-              "coverage": a["coverage_pct"], "note": a["period_note"]}
+              "coverage": a["coverage_pct"],
+              "coverageDisplay": a.get("coverage_display_ar") or "",
+              "approx": bool(a.get("coverage_pct_is_approx")),
+              "numUnit": a.get("numerator_unit_ar") or "",
+              "denUnit": a.get("denominator_unit_ar") or "",
+              "note": a["period_note"]}
              for a in s.get("official_audit") or []]
     derived = []
     for pid, key, name in PORTS:
@@ -299,6 +305,27 @@ def render_site(s):
     prev_same = coast_yoy.get("prev_same_period")
     growth_yoy = coast_yoy.get("growth_pct")
     jn = _julnov(s, latest_y, prev_y)
+    # Sensitivity: neighbouring complete-month windows beside the
+    # Jul-Nov headline, so the window choice is not a hidden lever.
+    _windows = [("حزيران–تشرين الثاني", range(6, 12)),
+                ("آب–تشرين الثاني", range(8, 12)),
+                ("أيلول–تشرين الثاني", range(9, 12))]
+    _sens = [(label, _julnov(s, latest_y, prev_y, months))
+             for label, months in _windows]
+    _sens = [(label, w) for label, w in _sens if w]
+    if _sens:
+        _lo = min(w["growth_pct"] for _, w in _sens)
+        _hi = max(w["growth_pct"] for _, w in _sens)
+        sensitivity = (
+            "مدى حساسية النوافذ المجاورة من الأشهر الكاملة ("
+            + "، ".join(f"{label} {_signed_pct(w['growth_pct'])} "
+                        f"({_fmt(w['latest'])} مقابل {_fmt(w['prev'])})"
+                        for label, w in _sens)
+            + f") يقع بين {_signed_pct(_lo)} و{_signed_pct(_hi)}؛ "
+              "اختيار النافذة يحرّك الرقم، فلا يُقرأ أيٌّ منها وحده "
+              "نمواً فعلياً مؤكداً.")
+    else:
+        sensitivity = ""
     audit = s.get("official_audit") or []
     audit0 = audit[0] if audit else {"coverage_pct": 0, "ais_visible": 0,
                                      "official": 0}
@@ -421,6 +448,7 @@ def render_site(s):
             jn["growth_pct"] if jn else None),
         "__JULNOV_PAIR__": (f"{_fmt(jn['latest'])} مقابل "
                             f"{_fmt(jn['prev'])}" if jn else "—"),
+        "__SENSITIVITY__": sensitivity,
         "__TARTUS_CALLS__": _fmt(port_calls("tartus")),
         "__TARTUS_SHARE__": (f"{100 * port_calls('tartus') / total:.1f}"
                              if total else "—"),
@@ -437,8 +465,8 @@ def render_site(s):
         "__COVERAGE_H1__": f"{audit0['coverage_pct']:.1f}%",
         "__AIS_H1__": _fmt(audit0["ais_visible"]),
         "__OFF_H1__": _fmt(audit0["official"]),
-        "__COVERAGE_2Y__": (f"{two_year['coverage_pct']:.1f}%"
-                            if two_year else "—"),
+        "__COVERAGE_2Y__": (two_year.get("coverage_display_ar")
+                            or "—"),
         "__AIS_2Y__": _fmt(two_year.get("ais_visible") or 0),
         "__OFF_2Y__": _fmt(two_year.get("official") or 0),
         "__BANIAS_COVERAGE__": f"{ban.get('coverage_pct') or 0:.1f}%",
@@ -652,12 +680,12 @@ footer a{color:#ffd9a8}
       <h2>الخلاصة</h2>
       <p class="lede">سجّلت بيانات AIS <b>__TOTAL__ نداءً</b> في الموانئ الثلاثة حتى __DATE_AR__، مقابل __TOTAL_BASE__ نداءً في عام __BASE_YEAR__ بأكمله. لا يجوز عزو الفرق كله إلى نمو الحركة: تغطية AIS توسّعت خلال __PREV_YEAR__، فدخلت في العدّ سفن كانت تمرّ سابقاً من دون أن تظهر. لذلك تُعرض مقارنتان للنمو بدل رقم واحد، وتُقارن النتائج بالأرقام الرسمية في قسم المقارنة مع الأرقام الرسمية.</p>
       <ol class="findings">
-        <li><b>مقارنتان للنمو.</b> ‏__GROWTH_YOY__ عند مقارنة الفترة نفسها من السنتين (__TOTAL__ مقابل __PREV_SAME__ حتى __DATE_AR__؛ وبلغ مجموع __PREV_YEAR__ كاملة __TOTAL_PREV_FULL__). أما أشهر تموز–تشرين الثاني وحدها فتعطي __GROWTH_JULNOV__ (__JULNOV_PAIR__). المقارنة الثانية تستبعد أشهر __PREV_YEAR__ الأولى، حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك.</li>
+        <li><b>النمو الأقرب للمقارنة: أشهر كاملة.</b> ‏__GROWTH_JULNOV__ في أشهر تموز–تشرين الثاني (__JULNOV_PAIR__ نداءً مرئياً)، وهي المقارنة المقدَّمة لأنها تستبعد أشهر __PREV_YEAR__ الأولى حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك. __SENSITIVITY__ أما مقارنة الفترة نفسها من السنتين فتعطي __GROWTH_YOY__ (__TOTAL__ مقابل __PREV_SAME__ حتى __DATE_AR__؛ وبلغ مجموع __PREV_YEAR__ كاملة __TOTAL_PREV_FULL__)، وهي أشد تلوثاً بانكشاف التغطية فتُعرض سياقاً لا عنواناً.</li>
         <li><b>طرطوس: __TARTUS_CALLS__ نداءً.</b> يمثّل ذلك __TARTUS_SHARE__% من مجموع __LATEST_YEAR__ المرئي، مقابل __TARTUS_BASE__ نداءً فقط في __BASE_YEAR__. بدأ رصد الميناء يتحسّن في __PREV_YEAR__، لذا لا يمكن فصل أثر التغطية عن تغيّر الحركة الفعلية في هذه القفزة.</li>
         <li><b>اللاذقية والحاويات.</b> بلغ المجموع __LATAKIA_CALLS__ نداء، منها __LATAKIA_CONTAINER__ لسفن حاويات، أي __LATAKIA_CONTAINER_SHARE__% من نداءات الميناء المرئية.</li>
         <li><b>بانياس: صفر ناقلات.</b> لم يتجاوز المجموع المرئي __BANIAS_CALLS__ نداءً، ولم تظهر أي ناقلة: <b>__BANIAS_AIS__ من __BANIAS_OFFICIAL__</b> في الأرقام الرسمية لفترة المقارنة. الغياب هنا غياب إشارة — الناقلات مطفأة أو غير ملتقطة — ولا يدل على توقف الإمداد.</li>
-        <li><b>فجوة مقابل الرسمي.</b> في اللاذقية وطرطوس معاً، عادلت النداءات المرئية في النصف الأول من __LATEST_YEAR__ نسبة __COVERAGE_H1__ من الرقم الرسمي (__AIS_H1__ من __OFF_H1__).</li>
-      </ol><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، لأن التغطية صعدت داخل __PREV_YEAR__؛ لذلك تُعرض مقارنة تموز–تشرين الثاني (أشهر كاملة) بجانبها، من دون ادعاء أن التغطية ثبتت.</p>
+        <li><b>فجوة مقابل الرسمي.</b> في اللاذقية وطرطوس معاً، عادلت النداءات المرئية في النصف الأول من __LATEST_YEAR__ نسبة __COVERAGE_H1__ من الرقم الرسمي (__AIS_H1__ نداء AIS مرئياً من __OFF_H1__ سفينة في الرقم الرسمي؛ تعريف «السفينة» الرسمي غير موثّق في المصدر المنشور، فقد لا يطابق نداء AIS واحداً لواحد). لا مقام رسمي لكل ميناء على حدة، فلا نعرف توزيع الفجوة بين اللاذقية وطرطوس، ولا تُحسب تغطية لكل سنة منفردة (الجدول ١).</li>
+      </ol><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، لأن التغطية صعدت داخل __PREV_YEAR__؛ لذلك قُدّمت مقارنة تموز–تشرين الثاني (أشهر كاملة) مع مدى حساسية نوافذها المجاورة، من دون ادعاء أن التغطية ثبتت.</p>
     </section>
 
 
@@ -673,7 +701,7 @@ footer a{color:#ffd9a8}
         </div>
         <div class="map-frame"><svg class="chart" id="mapSvg" viewBox="0 0 860 560" role="img" aria-label="خريطة الساحل السوري: اللاذقية وبانياس وطرطوس وعدد النداءات المرئية في كل ميناء"></svg></div>
         <p class="readout" id="mapReadout" aria-live="polite"></p>
-        <p class="src"><b>المصدر:</b> IMF PortWatch. <b>ملاحظة:</b> خط الساحل مبسّط لغرض العرض، وليس حداً رسمياً ولا صالحاً للملاحة. مواقع الموانئ تقريبية، وللدائرة حدّ أدنى للحجم حتى تبقى مقروءة.</p>
+        <p class="src"><b>المصدر:</b> IMF PortWatch. <b>ملاحظة:</b> خط الساحل مبسّط لغرض العرض، وليس حداً رسمياً ولا صالحاً للملاحة. مواقع الموانئ تقريبية، وللدائرة حدّ أدنى للحجم حتى تبقى مقروءة؛ وصفر النداءات لا تُرسم له دائرة أصلاً.</p>
       </figure>
     </section>
 
@@ -686,7 +714,7 @@ footer a{color:#ffd9a8}
         <p class="panel-sub">نداءات مرئية في السنة؛ __LATEST_YEAR__ حتى __DATE_AR__</p>
         <svg class="chart" id="yearChart" viewBox="0 0 860 340" role="img" aria-label="أعمدة سنوية للنداءات المرئية حسب الميناء"></svg>
         <p class="panel-label">ب. المجموع الشهري منذ __BASE_YEAR__</p>
-        <p class="panel-sub">أعمدة مكدّسة بحسب الميناء؛ الشهر الأخير جزئي حتى __DATE_MAX__. النقر على اسم ميناء يخفيه أو يعيده.</p>
+        <p class="panel-sub">أعمدة مكدّسة بحسب الميناء؛ عمود الشهر الأخير مخطَّط لأنه جزئي حتى __DATE_MAX__ ولا يُقارن بشهر كامل. النقر على اسم ميناء يخفيه أو يعيده.</p>
         <div class="legend" id="monthLegend"></div>
         <svg class="chart" id="monthChart" viewBox="0 0 860 320" role="img" aria-label="أعمدة شهرية مكدسة للنداءات المرئية منذ __BASE_YEAR__"></svg>
         <p class="readout" id="monthReadout" aria-live="polite">مرّر المؤشر فوق عمود لعرض تفاصيل الشهر.</p>
@@ -706,7 +734,7 @@ footer a{color:#ffd9a8}
       <p>أرقام هيئة الموانئ، كما تنشرها SANA، أعلى بكثير من النداءات الملتقطة بـ AIS. المؤشر إذاً مقياس لاتجاه الحركة المرئية، وليس بديلاً عن العدد الرسمي.</p>
       <figure>
         <p class="fig-title"><span class="fig-no">الشكل ٣ •</span> الرسمي والمرئي بـ AIS</p>
-        <p class="fig-sub">سفن أو ناقلات بحسب فترة المقارنة؛ النسبة هي المرئي مقسوماً على الرسمي</p>
+        <p class="fig-sub">البسط نداءات AIS مرئية والمقام سفن أو ناقلات في الرقم الرسمي (تعريف الوحدة الرسمية غير موثّق)؛ فترة «السنتين» بلا حدود دقيقة فتُعرض نسبتها تقريباً جذرياً بلا عُشر نقطة، ولا مقام رسمي لكل ميناء على حدة</p>
         <svg class="chart" id="auditChart" viewBox="0 0 860 300" role="img" aria-label="الأرقام الرسمية مقابل النداءات المرئية بـ AIS في ثلاث فترات مقارنة"></svg>
         <p class="src"><b>المصدر:</b> هيئة الموانئ عبر SANA (الرسمي)، وIMF PortWatch (المرئي). <b>ملاحظة:</b> مقارنة بانياس ناقلة بناقلة، ونتيجتها صفر. ظهرت هناك __BANIAS_ALL_TYPES__ نداءً لأنواع أخرى في الفترة نفسها، وهي خارج هذه المقارنة.</p>
       </figure>
@@ -725,7 +753,7 @@ footer a{color:#ffd9a8}
       <p>تنشر UNCTAD مؤشرين ربعيين لخطوط الحاويات المنتظمة: LSCI لسوريا وPLSCI لكل ميناء، استناداً إلى جداول MDS Transmodal، وهي مصدر مختلف تماماً عن إشارات AIS. يقتصران على الحاويات، ولا تصح مقارنة قيمة البلد بقيمة الميناء مباشرة. آخر ربع متاح هو __QUARTER_AR__، أي أقدم قليلاً من بيانات AIS.</p>
       <figure>
         <p class="fig-title"><span class="fig-no">الشكل ٤ •</span> LSCI وPLSCI، __FIRST_YEAR__–__LATEST_YEAR__</p>
-        <p class="fig-sub">__QUARTER_AR__: سوريا __LSCI__ (المرتبة __LSCI_RANK__ عالمياً؛ __LSCI_YOY__ سنوياً و__LSCI_QOQ__ ربعياً)، اللاذقية __PLSCI_LTK__، طرطوس __PLSCI_TTS__. لا خطوط حاويات منتظمة لبانياس.</p>
+        <p class="fig-sub">كل سلسلة مطبَّعة إلى 100 في أول ربع لها، فالمحور واحد لكن المقاييس منفصلة ولا تُقارن المستويات بين البلد والميناء؛ القيم الأصلية في التسميات والقراءة. __QUARTER_AR__: سوريا __LSCI__ (المرتبة __LSCI_RANK__ عالمياً؛ __LSCI_YOY__ سنوياً و__LSCI_QOQ__ ربعياً)، اللاذقية __PLSCI_LTK__، طرطوس __PLSCI_TTS__. لا خطوط حاويات منتظمة لبانياس.</p>
         <div class="legend" id="unctadLegend"></div>
         <svg class="chart" id="unctadChart" viewBox="0 0 860 340" role="img" aria-label="خطوط مؤشرات ربط الحاويات UNCTAD منذ 2019"></svg>
         <p class="readout" id="unctadReadout" aria-live="polite">مرّر المؤشر قرب خط لعرض قيمة الربع.</p>
@@ -761,7 +789,7 @@ footer a{color:#ffd9a8}
         <thead><tr><th>السنة</th><th>اللاذقية</th><th>بانياس</th><th>طرطوس</th><th>المجموع</th></tr></thead>
         <tbody></tbody>
       </table></div>
-      <p class="note">الصفر يعني غياب الالتقاط بـ AIS، لا توقف الميناء. صف السنة الأخيرة جزئي حتى __DATE_MAX__ ولا يقارن بسنة كاملة.</p>
+      <p class="note">«—» لبانياس تعني صفر نداءات مرئية بـ AIS (غياب التقاط)، لا توقف الميناء، وتُكتب شرطة حتى لا يسافر الصفر عند النسخ كأنه حركة صفر. صف السنة الأخيرة جزئي حتى __DATE_MAX__ ولا يقارن بسنة كاملة.</p>
       <div class="tbl-wrap"><table class="tbl" id="derivedTable">
         <caption><span class="fig-no">الجدول ٣ •</span> مؤشرات مشتقة بحسب الميناء، حتى __DATE_MAX__</caption>
         <thead><tr><th>الميناء</th><th>نداءات __LATEST_YEAR__</th><th>النوع الأكبر</th><th>أطنان تقديرية لكل نداء</th><th>آخر 13 أسبوعاً مقابل الفترة نفسها قبل 52 أسبوعاً</th><th>ظهور الناقلات</th></tr></thead>
@@ -840,19 +868,19 @@ function drawMap(){
   // proportional circles: area ~ calls, r = 3.1*sqrt(calls), min 5
   PORTS.forEach(p=>{
     const [lon,lat]=PORTXY[p.id], v=DATA.yearly[p.id][mapYear];
-    const r=Math.max(5,2.15*Math.sqrt(v));
-    const c=el('circle',{cx:mx(lon),cy:my(lat),r,tabindex:0,role:'button',
+    const r=v>0?Math.max(5,2.15*Math.sqrt(v)):0;
+    const c=v>0?el('circle',{cx:mx(lon),cy:my(lat),r,tabindex:0,role:'button',
       'aria-label':`${p.name}: ${v} نداءً مرئياً في ${mapYear}`,
       fill:p.id==='banias'?'none':p.color,'fill-opacity':p.id==='banias'?0:0.55,
-      stroke:p.color,'stroke-width':2.2,'stroke-dasharray':p.id==='banias'?'6 4':'none',style:'cursor:pointer'},svg);
+      stroke:p.color,'stroke-width':2.2,'stroke-dasharray':p.id==='banias'?'6 4':'none',style:'cursor:pointer'},svg):null;
     const show=()=>{document.getElementById('mapReadout').textContent=
       `${p.name}: ${fmt(v)} نداءً مرئياً في ${mapYear}${mapYear===DATA.meta.latestYear?' حتى '+DATA.meta.dateLabelAr:''}`+
       (p.id==='banias'?` · دائرة فارغة: الناقلات الرسمية غير مرئية (${fmt(DATA.meta.baniasAis)} من ${fmt(DATA.meta.baniasOfficial)})`:'');};
-    c.addEventListener('click',show); c.addEventListener('focus',show); c.addEventListener('mouseenter',show);
+    if(c){c.addEventListener('click',show); c.addEventListener('focus',show); c.addEventListener('mouseenter',show);}
     el('circle',{cx:mx(lon),cy:my(lat),r:2.6,fill:'#002244'},svg);
     const lx=mx(lon)+r+12;
     el('text',{x:lx,y:my(lat)-2,'font-size':16,'font-weight':800,fill:'#002244'},svg,p.name);
-    el('text',{x:lx,y:my(lat)+19,'font-size':13.5,fill:'#33475b'},svg,`${fmt(v)} نداءً · ${mapYear}`);
+    el('text',{x:lx,y:my(lat)+19,'font-size':13.5,fill:'#33475b'},svg,v>0?`${fmt(v)} نداءً · ${mapYear}`:`— لا نداء مرئياً · ${mapYear}`);
   });
   const total=PORTS.reduce((s,p)=>s+DATA.yearly[p.id][mapYear],0);
   document.getElementById('mapReadout').textContent=
@@ -897,6 +925,11 @@ function drawMonthly(){
   const max=Math.max(40,Math.ceil(Math.max(...months.map(m=>PORTS.filter(p=>monthVisible[p.id]).reduce((s,p)=>s+m[p.id],0)))/40)*40);
   grid(svg,x0,x1,y0,y1,max,40);
   const slot=(x1-x0)/months.length,bw=Math.max(7,slot-4);
+  // hatch pattern for the partial last month, inside the chart itself
+  const defs=el('defs',{},svg);
+  const pat=el('pattern',{id:'partialHatch',width:6,height:6,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);
+  el('rect',{x:0,y:0,width:6,height:6,fill:'rgba(255,255,255,0.25)'},pat);
+  el('rect',{x:0,y:0,width:3,height:6,fill:'rgba(0,34,68,0.45)'},pat);
   months.forEach((m,i)=>{
     let acc=0;
     PORTS.forEach(p=>{
@@ -906,6 +939,12 @@ function drawMonthly(){
         const t=el('title',{},r);t.textContent=`${m.month} — ${p.name}: ${fmt(v)}`;}
       acc+=h;
     });
+    if(i===months.length-1 && DATA.meta.dateMax.slice(8)!=='31'){
+      const tot=PORTS.filter(p=>monthVisible[p.id]).reduce((s,p)=>s+m[p.id],0);
+      const hh=(tot/max)*(y1-y0);
+      el('rect',{x:x0+i*slot+(slot-bw)/2,y:y1-hh,width:bw,height:hh,fill:'url(#partialHatch)',stroke:'#002244','stroke-dasharray':'3 2','pointer-events':'none'},svg);
+      el('text',{x:x0+i*slot+slot/2,y:y1-hh-6,'text-anchor':'middle','font-size':11.5,'font-weight':700,fill:'#002244'},svg,'جزئي');
+    }
     const hit=el('rect',{x:x0+i*slot,y:y0,width:slot,height:y1-y0,fill:'transparent',style:'cursor:pointer'},svg);
     const show=()=>{document.getElementById('monthReadout').textContent=
       `${m.month}: `+PORTS.filter(p=>monthVisible[p.id]).map(p=>`${p.name} ${fmt(m[p.id])}`).join(' · ')+
@@ -951,7 +990,7 @@ function drawMonthly(){
     el('text',{x:x0+(r.official/max)*(x1-x0)+8,y:y+37,'font-size':13,fill:'#33475b'},svg,`رسمي ${fmt(r.official)} ${r.unit}`);
     el('rect',{x:x0,y:y+43,width:Math.max((r.ais/max)*(x1-x0),r.ais>0?2:0),height:15,fill:zero?'#c75109':'#0071bc'},svg);
     el('text',{x:x0+Math.max((r.ais/max)*(x1-x0),0)+8,y:y+56,'font-size':13,'font-weight':800,fill:zero?'#c75109':'#0071bc'},svg,
-      `مرئي ${fmt(r.ais)} · ${r.coverage.toFixed(1)}٪ من الرسمي`);
+      `مرئي ${fmt(r.ais)} ${r.numUnit} · ${r.coverageDisplay} من الرسمي ${fmt(r.official)} ${r.unit}`);
   });
 })();
 
@@ -960,12 +999,18 @@ const uncVisible={lsci:true,latakia:true,tartus:true};
 function drawUnctad(){
   const svg=document.getElementById('unctadChart');svg.innerHTML='';
   const x0=56,x1=846,y0=20,y1=292;
-  const max=Math.max(25,Math.ceil(Math.max(...[...DATA.unctad.lsci,...DATA.unctad.latakia,...DATA.unctad.tartus].filter(v=>v!=null))/25)*25);
-  grid(svg,x0,x1,y0,y1,max,25);
+  // LSCI (country) and PLSCI (port) are different scales: each series
+  // is indexed to 100 at its first available quarter before plotting,
+  // so the shared axis compares shapes, never levels.
+  const norm=a=>{const base=a.find(v=>v!=null);return a.map(v=>v==null?null:100*v/base);};
+  const nLsci=norm(DATA.unctad.lsci),nLat=norm(DATA.unctad.latakia),nTart=norm(DATA.unctad.tartus);
+  const max=Math.max(50,Math.ceil(Math.max(...[...nLsci,...nLat,...nTart].filter(v=>v!=null))/50)*50);
+  grid(svg,x0,x1,y0,y1,max,50);
+  el('text',{x:x0,y:y0-6,'font-size':12,fill:'#4c5d6b'},svg,'مؤشر مطبَّع: أول ربع لكل سلسلة = 100');
   const series=[
-    {id:'lsci',name:'سوريا LSCI',color:'#002244',data:DATA.unctad.lsci,width:2.8},
-    {id:'latakia',name:'اللاذقية PLSCI',color:'#0071bc',data:DATA.unctad.latakia,width:2.2},
-    {id:'tartus',name:'طرطوس PLSCI',color:'#00857c',data:DATA.unctad.tartus,width:2.2}
+    {id:'lsci',name:'سوريا LSCI',color:'#002244',data:nLsci,raw:DATA.unctad.lsci,width:2.8},
+    {id:'latakia',name:'اللاذقية PLSCI',color:'#0071bc',data:nLat,raw:DATA.unctad.latakia,width:2.2},
+    {id:'tartus',name:'طرطوس PLSCI',color:'#00857c',data:nTart,raw:DATA.unctad.tartus,width:2.2}
   ];
   const n=DATA.unctad.quarters.length;
   const X=i=>x0+(i/(n-1))*(x1-x0), Y=v=>y1-(v/max)*(y1-y0);
@@ -980,11 +1025,11 @@ function drawUnctad(){
     const li=s.data.length-1;
     el('circle',{cx:X(li),cy:Y(s.data[li]),r:4,fill:s.color},svg);
     el('text',{x:X(li)-8,y:Y(s.data[li])+(s.id==='lsci'?-12:s.id==='tartus'?22:-10),'text-anchor':'end','font-size':13,'font-weight':800,fill:s.color},svg,
-      `${s.name} ${DATA.unctad.quarters[li]}: ${s.data[li].toFixed(1)}`);
+      `${s.name} ${DATA.unctad.quarters[li]}: ${s.raw[li].toFixed(1)} (مطبَّع ${s.data[li].toFixed(0)})`);
     s.data.forEach((v,i)=>{if(v==null)return;
       const c=el('circle',{cx:X(i),cy:Y(v),r:9,fill:'transparent',style:'cursor:pointer'},svg);
       const show=()=>{document.getElementById('unctadReadout').textContent=
-        `${s.name} — ${DATA.unctad.quarters[i]}: ${v.toFixed(1)}`;};
+        `${s.name} — ${DATA.unctad.quarters[i]}: القيمة الأصلية ${s.raw[i].toFixed(1)} · مطبَّعة ${v.toFixed(0)} (أول ربع = 100)`;};
       c.addEventListener('mouseenter',show);c.addEventListener('click',show);});
   });
 }
@@ -1008,7 +1053,7 @@ function drawUnctad(){
     const vals=PORTS.map(p=>DATA.yearly[p.id][y]);
     const tr=document.createElement('tr'); if(y===DATA.meta.latestYear)tr.className='total';
     tr.innerHTML=`<td>${y}${y===DATA.meta.latestYear?' (حتى '+DATA.meta.dateMax+')':''}</td>`+
-      vals.map(v=>`<td>${fmt(v)}</td>`).join('')+`<td>${fmt(vals.reduce((a,b)=>a+b,0))}</td>`;
+      vals.map((v,j)=>`<td>${(PORTS[j].id==='banias'&&v===0)?'—':fmt(v)}</td>`).join('')+`<td>${fmt(vals.reduce((a,b)=>a+b,0))}</td>`;
     tb.appendChild(tr);
   });
   const db=document.querySelector('#derivedTable tbody');
