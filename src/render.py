@@ -10,6 +10,7 @@ Not a World Bank publication; style reference only, stated on page.
 """
 import calendar as _cal
 import json
+import math
 
 PORTS = [("port26", "latakia", "اللاذقية"),
          ("port2228", "banias", "بانياس"),
@@ -27,6 +28,7 @@ def _julnov(s, latest, prev):
     """Jul-Nov complete-months comparison; None unless every month is
     complete in both years (exact days, no duplicates, sane calls)."""
     totals = {}
+    per_port = {pid: {} for pid, _, _ in PORTS}
     for year in (latest, prev):
         total = 0.0
         for mo in range(7, 12):
@@ -43,14 +45,22 @@ def _julnov(s, latest, prev):
                         int(year), mo)[1]:
                     return None
                 calls = rows[pid].get("portcalls")
-                if not isinstance(calls, (int, float)) or calls < 0:
+                if (isinstance(calls, bool)
+                        or not isinstance(calls, (int, float))
+                        or not math.isfinite(calls) or calls < 0):
                     return None
                 total += calls
+                per_port[pid][year] = per_port[pid].get(year, 0.0) + calls
         totals[year] = total
     if not totals[prev]:
         return None
+    def _pct(cur, base):
+        return 100 * (cur / base - 1) if base else None
     return {"latest": totals[latest], "prev": totals[prev],
-            "growth_pct": 100 * (totals[latest] / totals[prev] - 1)}
+            "growth_pct": _pct(totals[latest], totals[prev]),
+            "ports": {pid: {"latest": v[latest], "prev": v[prev],
+                            "growth_pct": _pct(v[latest], v[prev])}
+                      for pid, v in per_port.items()}}
 
 
 def _fmt_k(n):
@@ -79,6 +89,18 @@ def _concordance_rows(s):
     return quarter, rows
 
 
+def _latest_year(s, yearly):
+    """Headline year from date_max (the data's own end), not merely
+    the largest year key yearly_portcalls happens to carry: a stray
+    future/partial key must not silently become the headline year."""
+    dm_year = (s.get("date_max") or "")[:4]
+    if dm_year and dm_year in yearly.get("latakia", {}):
+        return dm_year
+    if yearly.get("latakia"):
+        return max(yearly["latakia"])
+    return dm_year or "2026"
+
+
 def _data(s):
     yearly = {key: {y: int(v) for y, v in
                     (s.get("yearly_portcalls") or {}).get(name, {}).items()}
@@ -103,7 +125,7 @@ def _data(s):
     unctad = {"quarters": quarters, "lsci": series(u["lsci_syria"]),
               "latakia": series(u["plsci"]["SYLTK"]),
               "tartus": series(u["plsci"]["SYTTS"])}
-    latest_y = max(yearly["latakia"]) if yearly["latakia"] else (s.get("date_max") or "2026")[:4]
+    latest_y = _latest_year(s, yearly)
     lsci_annual = []
     for y in range(2019, int(latest_y) + 1):
         q3 = [r for r in u["lsci_syria"] if r["quarter"] == f"{y}-Q3"]
@@ -201,10 +223,31 @@ def _data(s):
             "audit": audit, "derived": derived}
 
 
+def _julnov_ports_sentence(jn):
+    if not jn:
+        return ""
+    names = {pid: name for pid, _, name in PORTS}
+    parts = []
+    for pid in ("port26", "port2227", "port2228"):
+        pct = jn["ports"][pid]["growth_pct"]
+        if pct is None:
+            continue
+        shown = f"{pct:+.1f}%".replace("-", "−")
+        if pid == "port2228":
+            parts.append(f"أما {names[pid]} ف{shown}، وناقلاته لا تظهر "
+                         f"في البيانات أصلاً")
+        else:
+            parts.append(f"{names[pid]} {shown}")
+    if not parts:
+        return ""
+    return ("وتختلف الموانئ فيما بينها في الأشهر نفسها: "
+            + "، و".join(parts) + ". ")
+
+
 def render_site(s):
     data = _data(s)
     yearly = data["yearly"]
-    latest_y = max(yearly["latakia"]) if yearly["latakia"] else (s.get("date_max") or "2026")[:4]
+    latest_y = _latest_year(s, yearly)
     prev_y = str(int(latest_y) - 1)
     total = sum(yearly[k].get(latest_y, 0) for _, k, _ in PORTS)
     yoy = s.get("yoy_same_period") or {}
@@ -228,6 +271,17 @@ def render_site(s):
         "__GROWTH_JULNOV__": (f"{jn['growth_pct']:+.1f}%" if jn else "—"),
         "__JULNOV_PAIR__": (f"{_fmt(jn['latest'])} مقابل "
                             f"{_fmt(jn['prev'])}" if jn else "—"),
+        # Per-port Jul-Nov beside the coast figure: the coast number
+        # is Latakia-led and Banias (tankers invisible) moves the
+        # other way -- hiding that behind one percentage misleads.
+        "__JULNOV_PORTS__": _julnov_ports_sentence(jn),
+        # The intra-year AIS ramp is a documented fact about 2025
+        # specifically; asserting it of any future base year would
+        # age into a false claim, so other base years get the
+        # generic form. 2025 wording is the approved text verbatim.
+        "__COVERAGE_RAMP__": (
+            "لأن التغطية صعدت داخل 2025" if prev_y == "2025" else
+            f"لأن تغطية {prev_y} قد تختلف عن تغطية {latest_y}"),
         "__COVERAGE_H1__": f"{audit0['coverage_pct']:.1f}%",
         "__AIS_H1__": _fmt(audit0["ais_visible"]),
         "__OFF_H1__": _fmt(audit0["official"]),
@@ -440,12 +494,12 @@ footer a{color:#ffd9a8}
       <h2><span class="sec-no">١.</span> ملخص</h2>
       <p class="lede">سجّلت بيانات AIS <b>__TOTAL__ نداءً</b> في الموانئ الثلاثة حتى 18 كانون الأول 2026، مقابل 180 نداءً في عام 2024 بأكمله. لا يجوز عزو الفرق كله إلى نمو الحركة: تغطية AIS توسّعت خلال 2025، فدخلت في العدّ سفن كانت تمرّ سابقاً من دون أن تظهر. لذلك تُعرض مقارنتان للنمو بدل رقم واحد، وتُقارن النتائج بالأرقام الرسمية في القسم ٦.</p>
       <ol class="findings">
-        <li><b>مقارنتان للنمو.</b> ‏__GROWTH_YOY__ عند مقارنة الفترة نفسها من السنتين (__TOTAL__ مقابل __PREV_SAME__ حتى 18 كانون الأول؛ وبلغ مجموع 2025 كاملة 815). أما أشهر تموز–تشرين الثاني وحدها فتعطي __GROWTH_JULNOV__ (__JULNOV_PAIR__). المقارنة الثانية تستبعد أشهر 2025 الأولى، حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك.</li>
+        <li><b>مقارنتان للنمو.</b> ‏__GROWTH_YOY__ عند مقارنة الفترة نفسها من السنتين (__TOTAL__ مقابل __PREV_SAME__ حتى 18 كانون الأول؛ وبلغ مجموع 2025 كاملة 815). أما أشهر تموز–تشرين الثاني وحدها فتعطي __GROWTH_JULNOV__ (__JULNOV_PAIR__). __JULNOV_PORTS__المقارنة الثانية تستبعد أشهر 2025 الأولى، حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك.</li>
         <li><b>طرطوس: 727 نداءً.</b> يمثّل ذلك 57.7% من مجموع 2026 المرئي، مقابل 56 نداءً فقط في 2024. بدأ رصد الميناء يتحسّن في 2025، لذا لا يمكن فصل أثر التغطية عن تغيّر الحركة الفعلية في هذه القفزة.</li>
         <li><b>اللاذقية والحاويات.</b> بلغ المجموع 501 نداء، منها 241 لسفن حاويات، أي 48.1% من نداءات الميناء المرئية.</li>
         <li><b>بانياس: صفر ناقلات.</b> لم يتجاوز المجموع المرئي 32 نداءً، ولم تظهر أي ناقلة: <b>0 من 381</b> في الأرقام الرسمية لفترة المقارنة. الغياب هنا غياب إشارة — الناقلات مطفأة أو غير ملتقطة — ولا يدل على توقف الإمداد.</li>
         <li><b>فجوة مقابل الرسمي.</b> في اللاذقية وطرطوس معاً، عادلت النداءات المرئية في النصف الأول من 2026 نسبة __COVERAGE_H1__ من الرقم الرسمي (__AIS_H1__ من __OFF_H1__).</li>
-      </ol><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، لأن التغطية صعدت داخل 2025؛ لذلك تُعرض مقارنة تموز–تشرين الثاني (أشهر كاملة) بجانبها، من دون ادعاء أن التغطية ثبتت.</p>
+      </ol><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، __COVERAGE_RAMP__؛ لذلك تُعرض مقارنة تموز–تشرين الثاني (أشهر كاملة) بجانبها، من دون ادعاء أن التغطية ثبتت.</p>
     </section>
 
     <section id="numbers">
