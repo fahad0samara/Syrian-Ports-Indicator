@@ -898,3 +898,88 @@ def test_concordance_tonnes_and_13w_window_on_site():
                 assert abs(v["est_import_tonnes_per_call"]
                            + v["est_export_tonnes_per_call"]
                            - v["est_tonnes_per_call"]) <= 2
+
+
+def test_no_backslash_in_fstring_expressions_py311():
+    # CI root cause 2026-12-24: backslash inside an f-string
+    # expression is a SyntaxError on Python 3.11 (legal 3.12+), so
+    # test (3.11) died in ~4s while 3.12 was fail-fast cancelled.
+    # PR #8 fixed one instance; a second in render.py kept CI red.
+    # Scan every source file so a third cannot sneak back.
+    import ast
+    for path in sorted((R / "src").glob("*.py")):
+        src = path.read_text()
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, ast.JoinedStr):
+                seg = ast.get_source_segment(src, node) or ""
+                for m in re.finditer(r"\{[^{}]*\\[^{}]*\}", seg):
+                    raise AssertionError(
+                        f"{path.name}:{node.lineno} backslash in "
+                        f"f-string expression: {m.group(0)[:80]}")
+
+
+def _stab_fixture(mutate=None):
+    import calendar as _cal
+    import render
+    monthly = []
+    for year, base in (("2025", 10), ("2026", 20)):
+        for mo in range(7, 12):
+            for pid, *_ in render.PORT_META:
+                monthly.append({"portid": pid, "month": f"{year}-{mo:02d}",
+                                "days": _cal.monthrange(int(year), mo)[1],
+                                "portcalls": base})
+    s = {"monthly": monthly}
+    if mutate:
+        mutate(s)
+    return render._stabilized_growth(s, "2026", "2025")
+
+
+def test_stabilized_growth_guards_and_breakdown():
+    ok = _stab_fixture()
+    assert ok["latest"] == 300 and ok["prev"] == 150
+    assert ok["growth_pct"] == 100.0
+    assert set(ok["ports"]) == {"port26", "port2227", "port2228"}
+    assert all(v["growth_pct"] == 100.0 for v in ok["ports"].values())
+    # duplicate port row: refuse, never last-wins
+    assert _stab_fixture(lambda s: s["monthly"].append(
+        dict(s["monthly"][0]))) is None
+    # days beyond calendar length, missing/negative/bool/NaN calls
+    for key, val in (("days", 99), ("portcalls", None),
+                     ("portcalls", -1), ("portcalls", True),
+                     ("portcalls", float("nan")),
+                     ("portcalls", float("inf"))):
+        def mut(s, k=key, v=val):
+            s["monthly"][0][k] = v
+        assert _stab_fixture(mut) is None, (key, val)
+    # a missing month entirely
+    assert _stab_fixture(
+        lambda s: s["monthly"].pop(0)) is None
+
+
+def test_yoy_denominator_decomposition_recheckable():
+    # Synthetic daily rows: prev_same_period must decompose into
+    # complete months (checkable vs published monthly) + cutoff-month
+    # partial, so the headline denominator is not merely asserted.
+    rows = []
+    for pid in build.PORTS:
+        rows.append({"portid": pid, "date": "2025-11-15", "portcalls": 10})
+        rows.append({"portid": pid, "date": "2025-12-10", "portcalls": 3})
+        rows.append({"portid": pid, "date": "2025-12-25", "portcalls": 7})
+        rows.append({"portid": pid, "date": "2026-12-18", "portcalls": 20})
+    y = build.yoy_same_period(rows)
+    coast = y["coast"]
+    assert coast["prev_same_period"] == 39
+    assert coast["prev_complete_months"] == 30
+    assert coast["prev_cutoff_month_partial"] == 9
+    assert (coast["prev_complete_months"]
+            + coast["prev_cutoff_month_partial"]
+            == coast["prev_same_period"])
+    # on the real summary, when the fields exist (next raw refresh),
+    # complete-months must equal the published monthly sum
+    real = summary()["yoy_same_period"]
+    if "prev_complete_months" in real["coast"]:
+        cm = int(real["prev_cutoff"][5:7])
+        expect = sum(m["portcalls"] for m in summary()["monthly"]
+                     if m["month"].startswith(real["prev_year"])
+                     and int(m["month"][5:7]) < cm)
+        assert real["coast"]["prev_complete_months"] == expect

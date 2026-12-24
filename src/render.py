@@ -76,6 +76,7 @@ def _stabilized_growth(s, latest, prev):
     can never silently enter the comparison."""
     import calendar as _cal
     totals = {}
+    per_port = {pid: {} for pid, *_ in PORT_META}
     for year in (prev, latest):
         total = 0.0
         for mo in range(7, 12):
@@ -92,14 +93,20 @@ def _stabilized_growth(s, latest, prev):
                 calls = rows[pid].get("portcalls")
                 if days != _cal.monthrange(int(year), mo)[1]:
                     return None
-                if not isinstance(calls, (int, float)) or calls < 0:
+                if (isinstance(calls, bool)
+                        or not isinstance(calls, (int, float))
+                        or not math.isfinite(calls) or calls < 0):
                     return None
                 total += calls
+                per_port[pid][year] = per_port[pid].get(year, 0.0) + calls
         totals[year] = total
     if not totals[prev]:
         return None
     return {"latest": totals[latest], "prev": totals[prev],
-            "growth_pct": _pct(totals[latest], totals[prev])}
+            "growth_pct": _pct(totals[latest], totals[prev]),
+            "ports": {pid: {"latest": v[latest], "prev": v[prev],
+                            "growth_pct": _pct(v[latest], v[prev])}
+                      for pid, v in per_port.items()}}
 
 
 def _concordance_rows(s):
@@ -259,10 +266,11 @@ def _monthly_chart(monthly):
                 continue
             h = ph * v / ymax
             y = T + ph - acc - h
+            opacity = ' opacity="0.45"' if partial else ""
             parts.append(
                 f'<rect class="seg seg-{pid}" x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" '
                 f'height="{max(h-1,1):.1f}" rx="2" fill="{colours[pid]}"'
-                f'{" opacity=\"0.45\"" if partial else ""}>'
+                f'{opacity}>'
                 f'<title>{mo} — {names[pid]}: {_fmt(v)}</title></rect>')
             acc += h
         if mo.endswith("-01") or i == 0:
@@ -641,7 +649,18 @@ footer a{color:#9fc6cb}
 def render_site(s):
     yearly = s["yearly_portcalls"]
     years = sorted({y for v in yearly.values() for y in v})
-    latest, prev = years[-1], years[-2]
+    # Anchor latest/prev to date_max (the data's own end), not merely
+    # to whatever year keys yearly_portcalls happens to carry: a stray
+    # future/partial key must not silently become the headline year.
+    _dm_year = (s.get("date_max") or "")[:4]
+    if _dm_year in years:
+        latest = _dm_year
+        _prev_cand = str(int(latest) - 1)
+        prev = _prev_cand if _prev_cand in years else (
+            years[-2] if len(years) > 1 else latest)
+    else:
+        latest = years[-1]
+        prev = years[-2] if len(years) > 1 else latest
     totals = {y: sum(yearly[p].get(y, 0) for p in yearly) for y in years}
     types, dom = {}, {}
     for pid, ar, *_ in PORT_META:
@@ -758,20 +777,38 @@ def render_site(s):
     # post-stabilization comparison (computed above from monthly)
     # is shown beside it in the same card.
     _stab = _stabilized_growth(s, latest, prev)
-    growth_caveat = (
-        f'<div class="l stab">مقارنة تموز–تشرين الثاني (أشهر كاملة): '
-        f'<b dir="ltr">{_stab["growth_pct"]:+.1f}%</b> '
-        f'تموز–تشرين الثاني {latest} مقابل {prev} '
-        f'({_fmt(_stab["latest"])} مقابل {_fmt(_stab["prev"])} نداء، '
-        f'أشهر كاملة)</div>'
-        f'<div class="l caveat">⚠ تحذير تغطية: رقم العنوان أعلاه يقارن '
-        f'بسنة أساس ({prev}) صعد فيها رصد AIS داخل السنة نفسها، فيخلط '
-        f'نمواً مرئياً بانكشاف تغطية AIS بنسب غير معروفة — لا يُقرأ '
-        f'نمواً فعلياً وحده؛ مقارنة الأشهر الكاملة أعلاه أقل تلوثاً بصعود التغطية وهي الأقرب '
-        f'للنمو المرئي.</div>'
-        if _stab else
-        f'<div class="l caveat">⚠ تحذير تغطية: قد يعكس نمو المرئي '
-        f'تغيّر تغطية AIS لا الحركة وحدها.</div>')
+    if _stab:
+        # Per-port breakdown beside the coast figure: the coast number
+        # is Latakia-led and Banias (tankers invisible) moves the other
+        # way -- hiding that behind one percentage misleads.
+        _break = " · ".join(
+            f'{ar} <b dir="ltr">{_stab["ports"][pid]["growth_pct"]:+.1f}%</b>'
+            + (" (ناقلاته غير مرئية)" if pid == "port2228" else "")
+            for pid, ar, *_ in PORT_META
+            if _stab["ports"][pid]["growth_pct"] is not None)
+        # The intra-year AIS ramp is a documented fact about 2025
+        # specifically; asserting it of any future base year would age
+        # into a false claim, so other base years get the generic form.
+        _ramp = (f'بسنة أساس ({prev}) صعد فيها رصد AIS داخل السنة نفسها، '
+                 f'فيخلط نمواً مرئياً بانكشاف تغطية AIS بنسب غير معروفة — '
+                 f'لا يُقرأ نمواً فعلياً وحده؛ مقارنة الأشهر الكاملة أعلاه '
+                 f'أقل تلوثاً بصعود التغطية وهي الأقرب للنمو المرئي.'
+                 if prev == "2025" else
+                 f'بسنة أساس ({prev}) قد تختلف فيها تغطية AIS، فيخلط '
+                 f'نمواً مرئياً بانكشاف تغطية AIS بنسب غير معروفة — '
+                 f'لا يُقرأ نمواً فعلياً وحده.')
+        growth_caveat = (
+            f'<div class="l stab">مقارنة تموز–تشرين الثاني (أشهر كاملة): '
+            f'<b dir="ltr">{_stab["growth_pct"]:+.1f}%</b> '
+            f'تموز–تشرين الثاني {latest} مقابل {prev} '
+            f'({_fmt(_stab["latest"])} مقابل {_fmt(_stab["prev"])} نداء، '
+            f'أشهر كاملة)<br>حسب الميناء: {_break}</div>'
+            f'<div class="l caveat">⚠ تحذير تغطية: رقم العنوان أعلاه يقارن '
+            f'{_ramp}</div>')
+    else:
+        growth_caveat = (
+            f'<div class="l caveat">⚠ تحذير تغطية: قد يعكس نمو المرئي '
+            f'تغيّر تغطية AIS لا الحركة وحدها.</div>')
 
     audit_rows = "".join(
         f'<tr><td>{_esc(a["label"])}</td><td class="num">{_fmt(a["official"])}</td>'

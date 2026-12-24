@@ -492,6 +492,7 @@ def yoy_same_period(rows):
     per port and for the coast, keeping the full previous year for
     reference only.
     """
+    from datetime import timedelta
     date_max = max(norm_date(r["date"]) for r in rows)
     latest_year = int(date_max[:4])
     prev_year = latest_year - 1
@@ -510,8 +511,25 @@ def yoy_same_period(rows):
         cur = _total(pid, f"{latest_year}-01-01", date_max)
         prev_same = _total(pid, f"{prev_year}-01-01", prev_cutoff)
         prev_full = _total(pid, f"{prev_year}-01-01", f"{prev_year}-12-31")
+        # Decomposition so the headline denominator is re-checkable
+        # from the published monthly derivatives: complete months
+        # before the cutoff month (verifiable against monthly) plus
+        # the cutoff month's partial sum to the cutoff day (the only
+        # day-granularity piece). Without this, prev_same_period was
+        # an unverifiable asserted number at publication granularity.
+        _cm = int(prev_cutoff[5:7])
+        if _cm > 1:
+            _prev_month_end = date(prev_year, _cm, 1) - timedelta(days=1)
+            prev_complete = _total(pid, f"{prev_year}-01-01",
+                                   _prev_month_end.isoformat())
+            prev_partial = _total(pid, f"{prev_year}-{_cm:02d}-01",
+                                  prev_cutoff)
+        else:
+            prev_complete, prev_partial = 0, prev_same
         return {"latest": cur, "prev_same_period": prev_same,
                 "prev_full_year": prev_full,
+                "prev_complete_months": prev_complete,
+                "prev_cutoff_month_partial": prev_partial,
                 "growth_pct": (round(100 * (cur / prev_same - 1), 1)
                                if prev_same else None)}
 
