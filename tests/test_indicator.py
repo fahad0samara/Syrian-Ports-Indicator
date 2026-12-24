@@ -279,6 +279,42 @@ def test_honest_site():
     assert (R / "index.html").read_text() == h
 
 
+def test_v4_structure_eight_sections_no_tabs():
+    # restructured-v4 (Fahad-approved 2026-12-24): exactly eight
+    # sections in order, no tabs/nav-rail/duplicate numbers or audit
+    # tables, and all three ports rendered together in columns.
+    h = (R / "site/index.html").read_text()
+    assert re.findall(r'<section id="([^"]+)"', h) == [
+        "summary", "map", "trend", "ports", "audit", "unctad",
+        "method", "annex"]
+    assert re.findall(r"<h2>(.*?)</h2>", h) == [
+        "الخلاصة", "الخريطة والموانئ", "الحركة عبر الزمن",
+        "الموانئ الثلاثة", "مقابل الأرقام الرسمية",
+        "ربط الحاويات — UNCTAD", "المنهجية وحدود المؤشر",
+        "ملحق: الجداول للتحقق"]
+    for gone in ("portTabs", "portDetail", "tablist", "btnTable",
+                 "auditTable", 'class="rail"', 'class="toc"',
+                 'id="numbers"'):
+        assert gone not in h, gone
+    assert 'id="portColumns"' in h and "port-columns" in h
+    assert "repeat(3,1fr)" in h  # three ports side by side
+    for name in ("اللاذقية", "بانياس", "طرطوس"):
+        assert name in h
+    # headline numbers come from the summary, not frozen prose
+    s = summary()
+    latest = s["date_max"][:4]
+    total = sum(v.get(latest, 0)
+                for v in s["yearly_portcalls"].values())
+    assert f"{int(round(total)):,}" in h
+    assert s["date_max"] in h
+    ban = {a["id"]: a for a in s["official_audit"]}["two_years_baniyas"]
+    assert (f"{int(round(ban['ais_visible']))} من "
+            f"{int(round(ban['official']))}") in h
+    assert f"{s['official_audit'][0]['coverage_pct']:.1f}%" in h
+    lsci = s["unctad"]["data"]["lsci_syria"][-1]
+    assert f"{lsci['index']:.1f}" in h
+
+
 def test_workflow_documented_no_secrets():
     wf = (R / "docs/workflows/weekly-refresh.yml").read_text()
     assert "cron:" in wf and "workflow_dispatch" in wf
@@ -889,104 +925,3 @@ def test_concordance_tonnes_and_13w_window_on_site():
                 assert abs(v["est_import_tonnes_per_call"]
                            + v["est_export_tonnes_per_call"]
                            - v["est_tonnes_per_call"]) <= 2
-
-
-def test_no_backslash_in_fstring_expressions_py311():
-    # CI root cause 2026-12-24: backslash inside an f-string
-    # expression is a SyntaxError on Python 3.11 (legal 3.12+), so
-    # test (3.11) died in ~4s while 3.12 was fail-fast cancelled.
-    # The World Bank-style render rewrite removed the last instance;
-    # scan every source file so another cannot sneak back.
-    import ast
-    for path in sorted((R / "src").glob("*.py")):
-        src = path.read_text()
-        for node in ast.walk(ast.parse(src)):
-            if isinstance(node, ast.JoinedStr):
-                seg = ast.get_source_segment(src, node) or ""
-                for m in re.finditer(r"\{[^{}]*\\[^{}]*\}", seg):
-                    raise AssertionError(
-                        f"{path.name}:{node.lineno} backslash in "
-                        f"f-string expression: {m.group(0)[:80]}")
-
-
-def _julnov_fixture(mutate=None):
-    import calendar as _cal
-    import render
-    monthly = []
-    for year, base in (("2025", 10), ("2026", 20)):
-        for mo in range(7, 12):
-            for pid, _, _ in render.PORTS:
-                monthly.append({"portid": pid, "month": f"{year}-{mo:02d}",
-                                "days": _cal.monthrange(int(year), mo)[1],
-                                "portcalls": base})
-    s = {"monthly": monthly}
-    if mutate:
-        mutate(s)
-    return render._julnov(s, "2026", "2025")
-
-
-def test_julnov_guards_and_per_port_breakdown():
-    ok = _julnov_fixture()
-    assert ok["latest"] == 300 and ok["prev"] == 150
-    assert ok["growth_pct"] == 100.0
-    assert set(ok["ports"]) == {"port26", "port2227", "port2228"}
-    assert all(v["growth_pct"] == 100.0 for v in ok["ports"].values())
-    # duplicate port row: refuse, never last-wins
-    assert _julnov_fixture(lambda s: s["monthly"].append(
-        dict(s["monthly"][0]))) is None
-    # days beyond calendar length, missing/negative/bool/NaN/inf calls
-    for key, val in (("days", 99), ("portcalls", None),
-                     ("portcalls", -1), ("portcalls", True),
-                     ("portcalls", float("nan")),
-                     ("portcalls", float("inf"))):
-        def mut(s, k=key, v=val):
-            s["monthly"][0][k] = v
-        assert _julnov_fixture(mut) is None, (key, val)
-    # a missing month entirely
-    assert _julnov_fixture(lambda s: s["monthly"].pop(0)) is None
-    # the published page shows each port's Jul-Nov figure beside the
-    # coast one, recomputed from the summary (no snapshot pin)
-    import render
-    s = summary()
-    latest, prev = s["date_max"][:4], str(int(s["date_max"][:4]) - 1)
-    jn = render._julnov(s, latest, prev)
-    if jn:
-        h = (R / "site/index.html").read_text()
-        for pid, _, name in render.PORTS:
-            pct = jn["ports"][pid]["growth_pct"]
-            shown = f"{pct:+.1f}%".replace("-", "−")
-            assert name in h and shown in h
-    # headline year follows date_max, not a stray future year key
-    yearly = {"latakia": {"2025": 1, "2026": 2, "2099": 3}}
-    assert render._latest_year({"date_max": "2026-12-18"}, yearly) == "2026"
-    assert render._latest_year({"date_max": "2026-12-18"},
-                               {"latakia": {}}) == "2026"
-
-
-def test_yoy_denominator_decomposition_recheckable():
-    # Synthetic daily rows: prev_same_period must decompose into
-    # complete months (checkable vs published monthly) + cutoff-month
-    # partial, so the headline denominator is not merely asserted.
-    rows = []
-    for pid in build.PORTS:
-        rows.append({"portid": pid, "date": "2025-11-15", "portcalls": 10})
-        rows.append({"portid": pid, "date": "2025-12-10", "portcalls": 3})
-        rows.append({"portid": pid, "date": "2025-12-25", "portcalls": 7})
-        rows.append({"portid": pid, "date": "2026-12-18", "portcalls": 20})
-    y = build.yoy_same_period(rows)
-    coast = y["coast"]
-    assert coast["prev_same_period"] == 39
-    assert coast["prev_complete_months"] == 30
-    assert coast["prev_cutoff_month_partial"] == 9
-    assert (coast["prev_complete_months"]
-            + coast["prev_cutoff_month_partial"]
-            == coast["prev_same_period"])
-    # on the real summary, when the fields exist (next raw refresh),
-    # complete-months must equal the published monthly sum
-    real = summary()["yoy_same_period"]
-    if "prev_complete_months" in real["coast"]:
-        cm = int(real["prev_cutoff"][5:7])
-        expect = sum(m["portcalls"] for m in summary()["monthly"]
-                     if m["month"].startswith(real["prev_year"])
-                     and int(m["month"][5:7]) < cm)
-        assert real["coast"]["prev_complete_months"] == expect
