@@ -1,17 +1,17 @@
 # دليل التشغيل
 
-## التفعيل (مرة واحدة، بيد Fahad)
+## الأتمتة: مفعّلة منذ 2026-12-24
 
-تطبيق GitHub لدى Muse لا يملك صلاحية `workflows`، فتُنسخ الملفات الموثقة
-عبر محرر GitHub في المتصفح:
-
-1. انسخ `docs/workflows/weekly-refresh.yml` إلى
-   `.github/workflows/weekly-refresh.yml` والتزم (commit) على `main`.
-2. انسخ `docs/workflows/ci.yml` إلى `.github/workflows/ci.yml` (اختياري لكن موصى به).
-3. تأكد أن Pages على **Deploy from a branch: main / (root)** — عندها كل
-   commit من البوت يعيد نشر الموقع تلقائياً.
-4. لا أسرار مطلوبة: PortWatch بلا مفتاح، و`GITHUB_TOKEN` ضمني.
-5. فعّل إشعارات Issues للمستودع حتى يصلك تنبيه الفشل.
+نُسخ `weekly-refresh.yml` و`ci.yml` بيد Fahad من `docs/workflows/`
+إلى `.github/workflows/` في 2026-12-24، والنسختان متطابقتان
+بايت-ببايت. تطبيق GitHub لدى Muse لا يملك صلاحية `workflows`،
+لذلك أي تعديل مستقبلي على أي workflow يُحرَّر في `docs/workflows/`
+ثم يُنسخ يدوياً عبر المتصفح إلى `.github/workflows/`، وتبقى المرآة
+مطابقة دائماً. (ترويسة «Activation: copy…» داخل ملفي workflow
+تعليق تاريخي؛ لا تُعدَّل في نسخة دون الأخرى.)
+لا أسرار مطلوبة: PortWatch بلا مفتاح، و`GITHUB_TOKEN` ضمني.
+يبقى تحقق يدوي واحد: Pages على **Deploy from a branch: main /
+(root)** وإشعارات Issues مفعّلة لتنبيه الفشل.
 
 ## التشغيل الأسبوعي
 
@@ -61,7 +61,8 @@ python3 -m pytest -q            # اختبارات (بلا شبكة)
 ## إعادة كتابة التاريخ مرة واحدة (بيد Fahad — قرار 2026-12-23)
 
 الهدف: حذف خام IMF اليومي وبلاطات Esri المضمّنة من كل التاريخ،
-لا من الشجرة الحالية فقط (الحالية نظيفة أصلاً: مشتقات + EOX).
+لا من الشجرة الحالية فقط (الحالية نظيفة أصلاً: مشتقات فقط، وخريطة
+تحريرية بلا بلاطات).
 أدوات الوكيل لا تملك force-push، لذلك تُنفَّذ يدوياً مرة واحدة.
 الثمن المعلن: كل SHA منذ أول التزام بيانات يتغيّر، وروابط
 الالتزامات القديمة وPR #1 تنكسر، وأي نسخة محلية قديمة يجب
@@ -75,12 +76,12 @@ git filter-repo --invert-paths \
   --path data/raw/portwatch_syria_2026-12-23.json \
   --path-glob 'data/raw/portwatch_syria_*.json.gz'
 # بلاطات Esri مضمّنة داخل index.html القديم: استبدل محتوى كل نسخة
-# تاريخية منه بنسخة EOX الحالية أو احذف الملف من التاريخ ثم أعده:
+# تاريخية منه بالنسخة الحالية (خريطة تحريرية بلا بلاطات) أو احذف الملف من التاريخ ثم أعده:
 git filter-repo --invert-paths --path index.html --path site/index.html
 cp /path/to/current/index.html index.html
 mkdir -p site && cp index.html site/index.html
 git add index.html site/index.html
-git commit -m "site: EOX Sentinel-2 map (history rewritten: IMF raw + Esri tiles purged)"
+git commit -m "site: editorial map, no tiles (history rewritten: IMF raw + Esri tiles purged)"
 python3 src/build.py --check && python3 -m pytest -q
 git log --all --oneline -- data/raw/portwatch_syria_2026-12-23.json  # يجب أن يكون فارغاً
 git push --force origin main
@@ -90,7 +91,7 @@ git push --force origin main
 المدمج (رأسه `b6e4efd` يحتوي الخام في شجرته) — إعادة كتابة `main`
 وحدها لا تكفي ما دام الفرع حياً.
 بعد الدفع: تحقق أن Pages أعاد النشر من `main` وأن الموقع الحي
-يعرض EOX، ثم اطلب من GitHub Support تطهير النسخ المخزّنة
+يعرض الخريطة التحريرية الحالية بلا بلاطات، ثم اطلب من GitHub Support تطهير النسخ المخزّنة
 (cached views) ومراجع `refs/pull/1/head` للالتزامات القديمة إن
 بقيت قابلة للوصول بـSHA — إعادة الكتابة وحدها لا تمسح كاش GitHub
 ولا مراجع الـPR.
