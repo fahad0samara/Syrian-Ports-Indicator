@@ -322,6 +322,24 @@ def test_v4_structure_eight_sections_no_tabs():
     assert f"{lsci['index']:.1f}" in h
 
 
+def test_impeccable_a11y_polish():
+    # 2026-12-27 impeccable pass: no kicker above the h1, no
+    # letter-spacing breaking Arabic joins, AA text colours on the
+    # report bands, 44px touch targets, legible mobile charts
+    # (scrollable at a minimum width, never ~5px SVG text), and a
+    # skip link. Numbers/copy/AIS warnings untouched by design.
+    h = (R / "site/index.html").read_text()
+    assert 'class="eyebrow"' not in h
+    assert "letter-spacing" not in h
+    for gone in ("#0071bc", "#c75109", "#00857c"):
+        assert gone not in h, gone
+    assert "min-height:44px" in h
+    assert ".chart-scroll svg.chart{min-width:700px}" in h
+    assert 'class="skip" href="#summary"' in h
+    assert "prefers-reduced-motion" in h
+    assert "font-variant-numeric:tabular-nums" in h
+
+
 def test_workflow_documented_no_secrets():
     wf = (R / "docs/workflows/weekly-refresh.yml").read_text()
     assert "cron:" in wf and "workflow_dispatch" in wf
