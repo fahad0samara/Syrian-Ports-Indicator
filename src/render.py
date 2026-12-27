@@ -553,13 +553,9 @@ a{color:var(--blue);text-underline-offset:3px}
 ::selection{background:var(--navy);color:#fff}
 .skip{position:absolute;inset-inline-start:16px;top:-60px;z-index:10;background:var(--navy);color:#fff;padding:12px 18px;font-family:"Noto Kufi Arabic",sans-serif;font-size:14px}
 .skip:focus-visible{top:12px;outline:3px solid var(--blue);outline-offset:2px}
-/* masthead */
 .toprule{height:6px;background:var(--navy)}
-.masthead{display:flex;background:var(--band-blue);margin:0 -28px;padding-inline:28px;justify-content:space-between;align-items:baseline;gap:16px;padding:14px 0 10px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
-.masthead .series{font-family:"Noto Kufi Arabic",sans-serif;font-weight:700;color:var(--navy);font-size:15px}
-.masthead .series small{display:block;font-weight:400;color:var(--muted);font-size:12.5px}
-.masthead .meta{font-family:"Noto Kufi Arabic",sans-serif;font-size:12.5px;color:var(--muted);text-align:left}
-/* title block */
+/* title block: series/source/update metadata lives in the byline
+   under the h1, never as an eyebrow/masthead above it */
 h1{font-size:44px;line-height:1.35;color:var(--navy);margin:0 0 6px;font-weight:800;max-width:880px}
 .subtitle{font-size:20px;color:#33475b;margin:0 0 18px;max-width:840px;line-height:1.7}
 .byline{font-family:"Noto Kufi Arabic",sans-serif;font-size:13px;color:var(--muted);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:8px 0;display:flex;gap:28px;flex-wrap:wrap}
@@ -572,10 +568,10 @@ img,svg{max-width:100%}
 h2{font-size:30px;color:var(--navy);margin:0 0 4px;padding-top:18px;border-top:3px solid var(--navy);font-weight:800}
 .lede{font-size:18.5px;line-height:1.85}
 p{margin:10px 0}
-.findings{counter-reset:f;padding:0;margin:14px 0;list-style:none}
-.findings li{counter-increment:f;padding:10px 0 10px 0;border-bottom:1px solid var(--rule);padding-inline-start:44px;position:relative}
-.findings li::before{content:counter(f);position:absolute;inset-inline-start:0;top:12px;
-  font-family:"Noto Kufi Arabic",sans-serif;font-weight:800;color:var(--blue);font-size:20px}
+/* findings are parallel results, not steps, and nothing refers to
+   them by number, so they carry no decorative 1-5 numbering */
+.findings{padding:0;margin:14px 0;list-style:none}
+.findings li{padding:12px 0;border-bottom:1px solid var(--rule)}
 .findings b{color:var(--navy)}
 /* figures */
 figure{margin:26px 0 8px}
@@ -648,10 +644,14 @@ main section{margin:0 -28px;padding:40px 28px 36px}
 .tbl th{background:var(--band-blue)}
 .tbl tbody tr:nth-child(even) td{background:rgba(230,239,245,.55)}
 .controls button{background:var(--sheet)}
-.map-frame{border:1px solid #b9c9d4;background:var(--sea)}
+/* padded mat so graticule/scale labels never sit on the frame edge */
+.map-frame{border:1px solid #b9c9d4;background:var(--sheet);padding:12px}
 footer{background:var(--navy);color:#cfdde7;margin:0 -28px;padding:24px 28px 44px;border-top:0}
 footer b{color:#fff}
 footer a{color:#ffd9a8}
+/* 44px+ touch target for the inline source link: transparent padding
+   cancelled by negative margins, so text position/layout is unchanged */
+footer a.src-link{display:inline-block;padding:12px 6px;margin:-12px -6px}
 @media (max-width:760px){
   .port-columns{grid-template-columns:1fr}
   .port-big{font-size:42px}
@@ -665,7 +665,6 @@ footer a{color:#ffd9a8}
   #audit .tbl tbody tr:nth-child(even) td:first-child{background:#f3e2d2}
   .tbl caption{position:sticky;inset-inline-start:0;max-width:calc(100vw - 72px)}
   .byline{gap:6px 20px}
-  .masthead .meta{text-align:start}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media (max-width:900px){
@@ -674,7 +673,7 @@ footer a{color:#ffd9a8}
   h1{font-size:32px}.subtitle{font-size:17.5px}
   .cols2{grid-template-columns:1fr;gap:4px}
   .wrap{padding:0 18px}
-  .masthead,.titleband,main section,footer{margin-inline:-18px;padding-inline:18px}
+  .titleband,main section,footer{margin-inline:-18px;padding-inline:18px}
   .typebar{grid-template-columns:84px 1fr 88px}
 }
 </style>
@@ -683,34 +682,30 @@ footer a{color:#ffd9a8}
 <a class="skip" href="#summary">تخطَّ إلى الخلاصة</a>
 <div class="toprule"></div>
 <div class="wrap">
-  <header class="masthead">
-    <div class="series">مؤشرات عالية التردد — سوريا
-      <small>اللاذقية · بانياس · طرطوس — نداءات سفن من بيانات AIS</small></div>
-    <div class="meta">آخر تحديث: سُحبت البيانات في <bdi>__FETCHED__</bdi>، وهي حتى <bdi>__DATE_MAX__</bdi><br>تحديث أسبوعي · تجميعات فقط</div>
-  </header>
-
-  <div class="titleband">
+  <header class="titleband">
   <h1>النداءات المرئية في موانئ سوريا، __FIRST_YEAR__–__LATEST_YEAR__</h1>
   <p class="subtitle">حتى __DATE_AR__ بلغ مجموع النداءات المسجلة بإشارات AIS في اللاذقية وبانياس وطرطوس __TOTAL__ نداءً. الرقم أعلى بكثير من مستويات __PREV_YEAR__، غير أن تغطية AIS اتسعت خلال تلك السنة، فالمقارنة السنوية ليست نظيفة. وفي بانياس غابت الناقلات عن البيانات تماماً.</p>
   <div class="byline">
+    <span><b>مؤشرات عالية التردد — سوريا</b></span>
     <span>المصدر الأساسي: <b>IMF PortWatch</b></span>
     <span>البيانات حتى <b><bdi>__DATE_MAX__</bdi></b></span>
+    <span>آخر تحديث: سُحبت البيانات في <bdi>__FETCHED__</bdi> · تحديث أسبوعي · تجميعات فقط</span>
   </div>
   <p class="disclaimer">النداء المرئي ليس إحصاءً كاملاً لدخول السفن، ولا يقيس قيمة الشحن أو وزنه. تصميم الصفحة مستوحى من تقارير البنك الدولي؛ ليست منشوراً صادراً عنه ولا تحمل شعاره.</p>
-  </div>
+  </header>
 
   <div class="grid">
   <main>
     <section id="summary">
       <h2>الخلاصة</h2>
       <p class="lede">سجّلت بيانات AIS <b>__TOTAL__ نداءً</b> في الموانئ الثلاثة حتى __DATE_AR__، مقابل __TOTAL_BASE__ نداءً في عام __BASE_YEAR__ بأكمله. لا يجوز عزو الفرق كله إلى نمو الحركة: تغطية AIS توسّعت خلال __PREV_YEAR__، فدخلت في العدّ سفن كانت تمرّ سابقاً من دون أن تظهر. لذلك تُعرض مقارنتان للنمو بدل رقم واحد، وتُقارن النتائج بالأرقام الرسمية في قسم المقارنة مع الأرقام الرسمية.</p>
-      <ol class="findings">
+      <ul class="findings">
         <li><b>النمو الأقرب للمقارنة: أشهر كاملة.</b> ‏__GROWTH_JULNOV__ في أشهر تموز–تشرين الثاني (__JULNOV_PAIR__ نداءً مرئياً)، وهي المقارنة المقدَّمة لأنها تستبعد أشهر __PREV_YEAR__ الأولى حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك. __SENSITIVITY__ أما مقارنة الفترة نفسها من السنتين فتعطي __GROWTH_YOY__ (__TOTAL__ مقابل __PREV_SAME__ حتى __DATE_AR__؛ وبلغ مجموع __PREV_YEAR__ كاملة __TOTAL_PREV_FULL__)، وهي أشد تلوثاً بانكشاف التغطية فتُعرض سياقاً لا عنواناً.</li>
         <li><b>طرطوس: __TARTUS_CALLS__ نداءً.</b> يمثّل ذلك __TARTUS_SHARE__% من مجموع __LATEST_YEAR__ المرئي، مقابل __TARTUS_BASE__ نداءً فقط في __BASE_YEAR__. بدأ رصد الميناء يتحسّن في __PREV_YEAR__، لذا لا يمكن فصل أثر التغطية عن تغيّر الحركة الفعلية في هذه القفزة.</li>
         <li><b>اللاذقية والحاويات.</b> بلغ المجموع __LATAKIA_CALLS__ نداء، منها __LATAKIA_CONTAINER__ لسفن حاويات، أي __LATAKIA_CONTAINER_SHARE__% من نداءات الميناء المرئية.</li>
         <li><b>بانياس: صفر ناقلات.</b> لم يتجاوز المجموع المرئي __BANIAS_CALLS__ نداءً، ولم تظهر أي ناقلة: <b>__BANIAS_AIS__ من __BANIAS_OFFICIAL__</b> في الأرقام الرسمية لفترة المقارنة. الغياب هنا غياب إشارة — الناقلات مطفأة أو غير ملتقطة — ولا يدل على توقف الإمداد.</li>
         <li><b>فجوة مقابل الرسمي.</b> في اللاذقية وطرطوس معاً، عادلت النداءات المرئية في النصف الأول من __H1_YEAR__ نسبة __COVERAGE_H1__ من الرقم الرسمي (__AIS_H1__ نداء AIS مرئياً من __OFF_H1__ سفينة في الرقم الرسمي؛ تعريف «السفينة» الرسمي غير موثّق في المصدر المنشور، فقد لا يطابق نداء AIS واحداً لواحد). لا مقام رسمي لكل ميناء على حدة، فلا نعرف توزيع الفجوة بين اللاذقية وطرطوس، ولا تُحسب تغطية لكل سنة منفردة (الجدول ١).</li>
-      </ol><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، لأن التغطية صعدت داخل __PREV_YEAR__؛ لذلك قُدّمت مقارنة تموز–تشرين الثاني (أشهر كاملة) مع مدى حساسية نوافذها المجاورة، من دون ادعاء أن التغطية ثبتت.</p>
+      </ul><p class="note"><b>تحذير تغطية:</b> مقارنة النمو بنفس الفترة من السنة الماضية تخلط زيادة النداءات المرئية بانكشاف تغطية AIS، لأن التغطية صعدت داخل __PREV_YEAR__؛ لذلك قُدّمت مقارنة تموز–تشرين الثاني (أشهر كاملة) مع مدى حساسية نوافذها المجاورة، من دون ادعاء أن التغطية ثبتت.</p>
     </section>
 
 
@@ -827,7 +822,7 @@ footer a{color:#ffd9a8}
   </div>
 
   <footer>
-    <p><b>المصادر والترخيص.</b> Sources: Kpler; UN Global Platform; IMF PortWatch (<a href="https://portwatch.imf.org">portwatch.imf.org</a>). المنشور تجميعات شهرية وسنوية وأرقام مشتقة، لا البيانات اليومية الخام. تنبيه موثّق في README: نسخ المشروع قبل 2026-12-23 ما زالت في تاريخ git وتحتوي البيانات الخام وبلاطات Esri قديمة؛ لا يُعاد استخدام أيٍّ منهما. Source: United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI) — CC BY 3.0 IGO. بصمة مصدر الخام: __RAW_SHA_SHORT__…</p>
+    <p><b>المصادر والترخيص.</b> Sources: Kpler; UN Global Platform; IMF PortWatch (<a class="src-link" href="https://portwatch.imf.org">portwatch.imf.org</a>). المنشور تجميعات شهرية وسنوية وأرقام مشتقة، لا البيانات اليومية الخام. تنبيه موثّق في README: نسخ المشروع قبل 2026-12-23 ما زالت في تاريخ git وتحتوي البيانات الخام وبلاطات Esri قديمة؛ لا يُعاد استخدام أيٍّ منهما. Source: United Nations Trade and Development Data Hub (UNCTAD LSCI/PLSCI) — CC BY 3.0 IGO. بصمة مصدر الخام: __RAW_SHA_SHORT__…</p>
     <p><b>إعادة الاستخدام.</b> المنشور تجميعات شهرية وسنوية وأرقام مشتقة؛ البيانات اليومية الخام لا يُعاد نشرها. إعادة الاستخدام خاضعة لشروط IMF، والاستخدام التجاري يتطلب إذناً مسبقاً عبر copyright@imf.org. بيانات IMF ليست مرخّصة CC BY.</p>
     <p><b>مراجع تصميم</b> (للشكل فقط، ولا تعني اعتماداً أو شراكة):</p>
     <p class="refs">
@@ -894,19 +889,28 @@ function drawMap(){
   PORTS.forEach(p=>{
     const [lon,lat]=PORTXY[p.id], v=DATA.yearly[p.id][mapYear];
     const r=v>0?Math.max(5,2.15*Math.sqrt(v)):0;
-    const c=v>0?el('circle',{cx:mx(lon),cy:my(lat),r,tabindex:0,role:'button',
-      'aria-label':`${p.name}: ${v} نداءً مرئياً في ${mapYear}`,
+    const c=v>0?el('circle',{cx:mx(lon),cy:my(lat),r,
       fill:p.id==='banias'?'none':p.color,'fill-opacity':p.id==='banias'?0:0.55,
-      stroke:p.color,'stroke-width':2.2,'stroke-dasharray':p.id==='banias'?'6 4':'none',style:'cursor:pointer'},svg):null;
+      stroke:p.color,'stroke-width':2.2,'stroke-dasharray':p.id==='banias'?'6 4':'none',
+      'pointer-events':'none'},svg):null;
     const show=()=>{document.getElementById('mapReadout').textContent=
       `${p.name}: ${fmt(v)} نداءً مرئياً في ${mapYear}${mapYear===DATA.meta.latestYear?' حتى '+DATA.meta.dateLabelAr:''}`+
       (p.id==='banias'?` · دائرة فارغة: الناقلات الرسمية غير مرئية (${fmt(DATA.meta.baniasAis)} من ${fmt(DATA.meta.baniasOfficial)})`:'');};
-    if(c){c.addEventListener('click',show); c.addEventListener('focus',show); c.addEventListener('mouseenter',show);
-      c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}});}
-    el('circle',{cx:mx(lon),cy:my(lat),r:2.6,fill:'#002244'},svg);
+    if(c){
+      // Transparent hit area, visual circle unchanged: r>=30 units is
+      // >=44px rendered even at the 700px mobile chart width
+      // (60 * 700/860 = 48.8px); small ports (Banias) were 28/20px.
+      const hit=el('circle',{cx:mx(lon),cy:my(lat),r:Math.max(r,30),
+        class:'map-hit',tabindex:0,role:'button',
+        'aria-label':`${p.name}: ${v} نداءً مرئياً في ${mapYear}`,
+        fill:'#000','fill-opacity':0,style:'cursor:pointer'},svg);
+      hit.addEventListener('click',show); hit.addEventListener('focus',show);
+      hit.addEventListener('mouseenter',show);
+      hit.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}});}
+    el('circle',{cx:mx(lon),cy:my(lat),r:2.6,fill:'#002244','pointer-events':'none'},svg);
     const lx=mx(lon)+r+12;
-    el('text',{x:lx,y:my(lat)-2,'font-size':16,'font-weight':800,fill:'#002244'},svg,p.name);
-    el('text',{x:lx,y:my(lat)+19,'font-size':13.5,fill:'#33475b'},svg,v>0?`${fmt(v)} نداءً · ${mapYear}`:`— لا نداء مرئياً · ${mapYear}`);
+    el('text',{x:lx,y:my(lat)-2,'font-size':16,'font-weight':800,fill:'#002244','pointer-events':'none'},svg,p.name);
+    el('text',{x:lx,y:my(lat)+19,'font-size':13.5,fill:'#33475b','pointer-events':'none'},svg,v>0?`${fmt(v)} نداءً · ${mapYear}`:`— لا نداء مرئياً · ${mapYear}`);
   });
   const total=PORTS.reduce((s,p)=>s+DATA.yearly[p.id][mapYear],0);
   document.getElementById('mapReadout').textContent=
