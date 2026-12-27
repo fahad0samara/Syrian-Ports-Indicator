@@ -338,6 +338,29 @@ def test_impeccable_a11y_polish():
     assert 'class="skip" href="#summary"' in h
     assert "prefers-reduced-motion" in h
     assert "font-variant-numeric:tabular-nums" in h
+    # remaining impeccable defects (same day): no masthead/eyebrow
+    # above the h1 -- series/source/update metadata is merged into
+    # the byline under the title, identity and dates preserved
+    assert 'class="masthead"' not in h
+    assert h.index("<h1>") < h.index("مؤشرات عالية التردد — سوريا")
+    assert h.index("<h1>") < h.index("تحديث أسبوعي · تجميعات فقط")
+    assert "سُحبت البيانات في" in h
+    # summary findings are parallel, not steps: no decorative 1-5
+    assert '<ul class="findings">' in h
+    assert "counter(f)" not in h and "counter-increment" not in h
+    # map circles: transparent hit area r>=30 units (>=44px even at
+    # the 700px mobile chart width), visual radius formula untouched
+    assert "r:Math.max(r,30)" in h and "class:'map-hit'" in h
+    assert "'fill-opacity':0" in h
+    assert "Math.max(5,2.15*Math.sqrt(v))" in h
+    # inline PortWatch source link: 44px+ target via transparent
+    # padding cancelled by negative margins (no layout change)
+    assert 'class="src-link" href="https://portwatch.imf.org"' in h
+    assert "footer a.src-link{display:inline-block;" \
+        "padding:12px 6px;margin:-12px -6px}" in h
+    # map frame carries real padding, labels off the frame edge
+    assert ".map-frame{border:1px solid #b9c9d4;" \
+        "background:var(--sheet);padding:12px}" in h
 
 
 def test_workflow_documented_no_secrets():
