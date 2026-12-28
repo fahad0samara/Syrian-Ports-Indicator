@@ -51,8 +51,11 @@ import io
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -160,22 +163,83 @@ def norm_date(v):
     return str(v)[:10]
 
 
-def fetch():
+# PortWatch is an ArcGIS Online FeatureServer with a shared per-minute
+# request-unit quota. On 2026-12-28 the quota was exhausted by other
+# consumers (first request of the run already got code 429 "API calls
+# quota exceeded ... Retry after 60 sec"), and fetch() crashed the
+# weekly refresh with exit 1 before validation or the shrink guard.
+# Transient failures (429 quota, 5xx, network) are retried with a
+# backoff that respects the server's retry hint; the weekly workflow
+# allows 20 minutes, so five attempts (~7.5 min of waiting worst case)
+# fit comfortably. A non-transient error still fails immediately, and
+# exhausted retries still fail loudly -- nothing is published.
+FETCH_ATTEMPTS = 5
+_TRANSIENT_CODES = {429, 500, 502, 503, 504}
+
+
+def _retry_delay(err, attempt):
+    """Seconds to wait before the next attempt (attempt is 1-based)."""
+    hint = None
+    if isinstance(err, dict):
+        m = re.search(r"[Rr]etry after (\d+)",
+                      " ".join(str(x) for x in err.get("details", [])))
+        if m:
+            hint = int(m.group(1))
+    base = max(65, hint + 5) if hint else 65
+    return min(180, base * (2 ** max(0, attempt - 2)))
+
+
+def _portwatch_query(params, sleep=time.sleep):
+    url = BASE + "?" + urllib.parse.urlencode(params)
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        err = None
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                d = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code not in _TRANSIENT_CODES:
+                raise
+            err = {"code": e.code, "message": str(e)}
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            err = {"code": None, "message": f"network error: {e}"}
+        else:
+            if "error" not in d:
+                return d
+            err = d["error"]
+            if err.get("code") not in _TRANSIENT_CODES:
+                raise RuntimeError(f"PortWatch error: {err}")
+        if attempt == FETCH_ATTEMPTS:
+            raise RuntimeError(
+                f"PortWatch unavailable after {FETCH_ATTEMPTS} attempts "
+                f"(transient error persisted): {err}")
+        delay = _retry_delay(err, attempt)
+        print(f"PortWatch transient error (attempt {attempt}/"
+              f"{FETCH_ATTEMPTS}): {err}; retrying in {delay}s",
+              file=sys.stderr)
+        sleep(delay)
+
+
+def fetch(sleep=time.sleep):
     rows = []
     for pid in PORTS:
         offset = 0
         while True:
-            q = urllib.parse.urlencode(
-                {"where": f"portid='{pid}'", "outFields": FIELDS, "f": "json",
+            # returnGeometry=false: geometry is never used, and the
+            # default (true) repeats each port's point on every daily
+            # row, inflating payload and request-unit cost.
+            d = _portwatch_query(
+                {"where": f"portid='{pid}'", "outFields": FIELDS,
+                 "f": "json", "returnGeometry": "false",
                  "orderByFields": "date ASC", "resultRecordCount": 1000,
-                 "resultOffset": offset})
-            with urllib.request.urlopen(BASE + "?" + q, timeout=60) as r:
-                d = json.loads(r.read())
-            if "error" in d:
-                raise RuntimeError(f"PortWatch error for {pid}: {d['error']}")
+                 "resultOffset": offset}, sleep=sleep)
             feats = [f["attributes"] for f in d.get("features", [])]
             rows += feats
-            if len(feats) < 1000:
+            # exceededTransferLimit is authoritative when present: a
+            # server-side page cap below 1000 must not truncate the
+            # series (validation would catch the gaps, but only by
+            # failing the whole refresh).
+            if not feats or (len(feats) < 1000
+                             and not d.get("exceededTransferLimit")):
                 break
             offset += len(feats)
     return rows
