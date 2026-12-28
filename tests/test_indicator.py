@@ -1135,3 +1135,108 @@ def test_h1_year_label_and_no_doubled_nahw():
     assert "نحو نحو" not in h
     # the half-year audit is H1 2026 whatever the latest data year is
     assert h.count("النصف الأول من 2026") >= 2
+
+
+# --- PortWatch fetch resilience (2026-12-28 quota 429) ------------------
+# The shared ArcGIS per-minute quota was exhausted by other consumers;
+# the first request of the weekly run got code 429 and fetch() crashed
+# with exit 1. Transient errors must be retried with backoff, a
+# persistent one must still fail loudly, and geometry (never used)
+# must not be requested.
+
+class _FakeResp:
+    def __init__(self, payload):
+        self._body = json.dumps(payload).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return self._body
+
+
+_QUOTA_429 = {"error": {"code": 429,
+                        "message": "Unable to perform query. "
+                                   "Too many requests.",
+                        "details": ["API calls quota exceeded (11276 "
+                                    "request units)! maximum allowed "
+                                    "request units (6000) per Minute. "
+                                    "Retry after 60 sec."]}}
+
+
+def _fake_urlopen(responses, seen_urls):
+    it = iter(responses)
+
+    def fake(url, timeout=None):
+        seen_urls.append(url)
+        item = next(it)
+        if isinstance(item, Exception):
+            raise item
+        return _FakeResp(item)
+
+    return fake
+
+
+def test_fetch_retries_quota_429_then_succeeds(monkeypatch):
+    # one 429, then one short page per port
+    responses = [_QUOTA_429] + [
+        {"features": [{"attributes": {"portid": pid}}]}
+        for pid in build.PORTS]
+    urls, sleeps = [], []
+    monkeypatch.setattr(build.urllib.request, "urlopen",
+                        _fake_urlopen(responses, urls))
+    rows = build.fetch(sleep=sleeps.append)
+    assert [r["portid"] for r in rows] == list(build.PORTS)
+    assert sleeps == [65]  # server hint 60s + 5s margin
+    assert all("returnGeometry=false" in u for u in urls)
+
+
+def test_fetch_persistent_429_fails_loudly(monkeypatch):
+    urls, sleeps = [], []
+    monkeypatch.setattr(
+        build.urllib.request, "urlopen",
+        _fake_urlopen([_QUOTA_429] * build.FETCH_ATTEMPTS, urls))
+    try:
+        build.fetch(sleep=sleeps.append)
+    except RuntimeError as e:
+        assert "after" in str(e) and "429" in str(e)
+    else:
+        raise AssertionError("persistent 429 must raise, not publish")
+    assert len(urls) == build.FETCH_ATTEMPTS
+    assert sleeps == [65, 65, 130, 180]
+
+
+def test_fetch_nontransient_error_not_retried(monkeypatch):
+    urls, sleeps = [], []
+    bad = {"error": {"code": 400, "message": "bad query"}}
+    monkeypatch.setattr(build.urllib.request, "urlopen",
+                        _fake_urlopen([bad], urls))
+    try:
+        build.fetch(sleep=sleeps.append)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("400 must raise immediately")
+    assert len(urls) == 1 and sleeps == []
+
+
+def test_fetch_paginates_on_exceeded_transfer_limit(monkeypatch):
+    # Server caps pages below the requested 1000: a short page with
+    # exceededTransferLimit must not truncate the series.
+    responses = []
+    for pid in build.PORTS:
+        responses.append({"features": [{"attributes": {"portid": pid,
+                                                       "n": 1}}],
+                          "exceededTransferLimit": True})
+        responses.append({"features": [{"attributes": {"portid": pid,
+                                                       "n": 2}}]})
+    urls = []
+    monkeypatch.setattr(build.urllib.request, "urlopen",
+                        _fake_urlopen(responses, urls))
+    rows = build.fetch(sleep=lambda s: None)
+    assert [(r["portid"], r["n"]) for r in rows] == [
+        (pid, n) for pid in build.PORTS for n in (1, 2)]
+    assert "resultOffset=1" in urls[1]
