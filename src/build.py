@@ -218,14 +218,27 @@ def norm_date(v):
 #   and a cache entry only exists after a first success, which the
 #   weekly post-update fetch by definition does not have;
 # - requests paced REQUEST_INTERVAL apart; transient failures
-#   (429 quota, 5xx, network) retried with a backoff respecting
-#   the server's 60-second hint. Worst case inside the workflow's
-#   20 minutes: 2 pacing gaps (30s) plus one request's full retry
-#   ladder (~10.5 min) plus checkout/tests -- fits, with the loud
-#   failure (alert issue, nothing published) as the honest outcome
-#   if the org stays saturated. No client-side change can guarantee
-#   success against other consumers' saturation; this minimises
-#   the number of requests that must each find headroom (18 -> 3).
+#   (429 quota, 5xx, network) retried with a sparse backoff
+#   respecting the server's 60-second hint, capped at 600s:
+#   10 attempts, delays 65/65/130/260/520/600/600/600/600
+#   (~57 min worst case for one request). The org total swung
+#   6,326-13,013 units/minute between attempts, i.e. the load
+#   fluctuates and headroom windows open; a 10-minute ladder
+#   (the pre-2026-12-29 cap) gave up inside one saturation
+#   episode, so the single weekly run now waits sparsely --
+#   each probe is 1 unit, negligible against the org quota --
+#   inside the workflow's 120-minute timeout. Timing is the
+#   other lever: the schedule moved Monday 04:23 UTC (before
+#   PortWatch's Tuesday 09:00 ET update, so stale by design)
+#   to Wednesday 04:23 UTC, ~14h after the update, US night /
+#   pre-dawn Europe, avoiding the post-update consumer rush.
+#   No dispatch is fired blind on update day and force is never
+#   used for quota. If the org stays saturated through the
+#   whole window the failure stays loud (alert issue, nothing
+#   published); no client-side change can guarantee success
+#   against other consumers' saturation -- this minimises the
+#   requests that must each find headroom (18 -> 3) and gives
+#   them an off-peak hour to find it in.
 # Server-side aggregation (monthly statistics queries) was rejected:
 # at 3 units/query it costs MORE quota than attribute rows, and it
 # would blind the daily validation (gaps, duplicates, negative
@@ -236,7 +249,7 @@ def norm_date(v):
 # late-December date_max), derived 13-week prev needs end-454, and
 # tanker regularity needs 365. merge_summary refuses loudly if the
 # window somehow does not cover those.
-FETCH_ATTEMPTS = 6
+FETCH_ATTEMPTS = 10
 PAGE_SIZE = 5000
 REQUEST_INTERVAL = 15
 INCREMENTAL_WINDOW_DAYS = 800
@@ -252,7 +265,7 @@ def _retry_delay(err, attempt):
         if m:
             hint = int(m.group(1))
     base = max(65, hint + 5) if hint else 65
-    return min(180, base * (2 ** max(0, attempt - 2)))
+    return min(600, base * (2 ** max(0, attempt - 2)))
 
 
 def _portwatch_query(params, sleep=time.sleep):

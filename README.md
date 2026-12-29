@@ -94,7 +94,8 @@ PortWatch بلا مفتاح.
 
 ## الأتمتة وحماية التراكم
 
-- تحديث أسبوعي (الاثنين 04:23 UTC) عبر
+- تحديث أسبوعي (الأربعاء 04:23 UTC، بعد تحديث PortWatch الثلاثاء
+  09:00 ET وخارج ذروة حصته المشتركة؛ قرار 2026-12-29 في RUNBOOK) عبر
   `.github/workflows/weekly-refresh.yml`: سحب، بناء، اختبارات،
   commit، وإعادة نشر Pages من فرع `main`. نُسخ الملفان إلى
   `.github/workflows/` بيد Fahad في 2026-12-24، و`docs/workflows/`
