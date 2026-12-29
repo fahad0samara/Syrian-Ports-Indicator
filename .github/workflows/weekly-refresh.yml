@@ -8,8 +8,11 @@ name: weekly-refresh
 
 on:
   schedule:
-    # Mondays 04:23 UTC (PortWatch updates weekly; 07:23 Asia/Damascus)
-    - cron: "23 4 * * 1"
+    # Wednesdays 04:23 UTC: ~14h after PortWatch's Tuesday 09:00 ET
+    # update (US night / pre-dawn Europe, off-peak for the org-wide
+    # ArcGIS quota; 06:23 Asia/Damascus winter). Monday pre-dated the
+    # update; Tuesday daytime is the post-update consumer rush.
+    - cron: "23 4 * * 3"
   workflow_dispatch:
     inputs:
       force:
@@ -28,7 +31,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 120  # sparse 429 retry ladder can wait ~57 min
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
