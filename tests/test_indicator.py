@@ -1196,34 +1196,40 @@ def test_fetch_retries_quota_429_then_succeeds(monkeypatch):
 
 
 def test_fetch_requests_are_lean_and_paced(monkeypatch):
-    # Root-cause quota discipline (2026-12-29): only the fields the
-    # indicator reads, small pages, paced requests -- our own burst
-    # must never saturate the shared 6,000-units/minute quota.
+    # Root-cause quota discipline (2026-12-29, third failure): the
+    # 6,000-units/minute quota is org-wide and a query weighs 1 unit
+    # (attribute-only) regardless of fields/rows, so the discipline
+    # is FEWEST requests: one 5,000-row page per port (3 requests,
+    # ~3 units), paced, lean fields. Small pages were the opposite
+    # of a fix -- 18 requests exposed to other consumers' saturation.
     assert build.FIELDS.split(",") == [
         "portid", "date", "portcalls", "portcalls_container",
         "portcalls_dry_bulk", "portcalls_general_cargo",
         "portcalls_roro", "portcalls_tanker", "import", "export"]
-    responses = []
-    for pid in build.PORTS:
-        responses.append({"features": [
-            {"attributes": {"portid": pid}}] * build.PAGE_SIZE})
-        responses.append({"features": [{"attributes": {"portid": pid}}]})
+    assert build.PAGE_SIZE == 5000
+    responses = [{"features": [{"attributes": {"portid": pid}}]}
+                 for pid in build.PORTS]
     urls, sleeps = [], []
     monkeypatch.setattr(build.urllib.request, "urlopen",
                         _fake_urlopen(responses, urls))
-    rows = build.fetch(sleep=sleeps.append)
-    assert len(rows) == len(build.PORTS) * (build.PAGE_SIZE + 1)
-    assert len(urls) == 2 * len(build.PORTS)
-    # every gap between successive requests is paced, none before first
+    rows = build.fetch(sleep=sleeps.append,
+                       since=build.incremental_since("2026-12-18"))
+    assert len(rows) == len(build.PORTS)
+    assert len(urls) == len(build.PORTS)  # one request per port
     assert sleeps == [build.REQUEST_INTERVAL] * (len(urls) - 1)
-    assert build.REQUEST_INTERVAL >= 10  # <=6 requests/minute, ever
     for u in urls:
         q = dict(p.split("=", 1) for p in u.split("?", 1)[1].split("&"))
         from urllib.parse import unquote_plus
         assert unquote_plus(q["outFields"]) == build.FIELDS
-        assert q["resultRecordCount"] == str(build.PAGE_SIZE)
-        assert build.PAGE_SIZE <= 500
+        assert q["resultRecordCount"] == "5000"
+        assert q["maxRecordCountFactor"] == "5"
+        assert q["returnGeometry"] == "false"
+        assert "TIMESTAMP" in unquote_plus(q["where"])
         assert "portname" not in u and "import_container" not in u
+    # window: 800 days before date_max, snapped to the month start,
+    # whole months only, and it covers prev-year Jan 1 for yoy
+    since = build.incremental_since("2026-12-18")
+    assert since.endswith("-01") and since <= "2025-01-01"
 
 
 def test_fetch_persistent_429_fails_loudly(monkeypatch):
@@ -1348,3 +1354,87 @@ def test_offline_rebuild_preserves_published_fingerprint():
         assert s["rows_fingerprint"] == "0" * 64
         assert man["rows_fingerprint"] == "0" * 64
         assert s["monthly"] == old["monthly"]
+
+
+# --- incremental merge (2026-12-29 quota root cause) -------------------
+# The window merge must reproduce the full-history summary exactly on
+# every published aggregate, carry older history untouched, and refuse
+# a truncated window loudly.
+
+def test_incremental_merge_equals_full_summary():
+    # ~3.3 years of synthetic history; old summary published at day
+    # 1100, then a window fetch advancing 30 more days.
+    rows = make_rows(date(2023, 6, 1), 1200)
+    old_rows = [r for r in rows if r["date"] <= "2026-06-04"]
+    old = build.summarize(old_rows, "2026-06-05T00:00:00+00:00", "x")
+    since = build.incremental_since(old["date_max"])
+    window = [r for r in rows if since <= r["date"] <= "2026-07-04"]
+    merged = build.merge_summary(old, window,
+                                 "2026-07-05T00:00:00+00:00", "y")
+    full = build.summarize(
+        [r for r in rows if r["date"] <= "2026-07-04"],
+        "2026-07-05T00:00:00+00:00", "y")
+    for key in ("rows", "date_min", "date_max", "total_portcalls",
+                "yearly_portcalls", "monthly", "official_audit",
+                "ais_coverage_by_year", "derived", "yoy_same_period"):
+        assert merged[key] == full[key], key
+    assert merged["fetch_window"]["since"] == since
+    assert merged["fetch_window"]["requests"] == len(build.PORTS)
+
+
+def test_incremental_merge_carries_old_tanker_date():
+    rows = make_rows(date(2023, 6, 1), 1200)
+    # one tanker day long before the window, none inside it
+    for r in rows:
+        if r["portid"] == "port26" and r["date"] == "2023-07-01":
+            r["portcalls_tanker"] = 1
+            r["portcalls_container"] = 0
+    old_rows = [r for r in rows if r["date"] <= "2026-06-04"]
+    old = build.summarize(old_rows, "2026-06-05T00:00:00+00:00", "x")
+    assert old["derived"]["ports"]["port26"][
+        "tanker_last_visible_date"] == "2023-07-01"
+    since = build.incremental_since(old["date_max"])
+    window = [r for r in rows if since <= r["date"] <= "2026-07-04"]
+    merged = build.merge_summary(old, window,
+                                 "2026-07-05T00:00:00+00:00", "y")
+    block = merged["derived"]["ports"]["port26"]
+    assert block["tanker_last_visible_date"] == "2023-07-01"
+    assert block["tanker_days_since_last_visible"] == (
+        date(2026, 7, 4) - date(2023, 7, 1)).days
+
+
+def test_incremental_merge_refuses_truncated_window():
+    rows = make_rows(date(2026, 1, 1), 200)
+    old = build.summarize(rows, "2026-07-20T00:00:00+00:00", "x")
+    try:
+        build.merge_summary(old, rows, "2026-07-21T00:00:00+00:00", "y")
+    except SystemExit as e:
+        assert "--full" in str(e)
+    else:
+        raise AssertionError("truncated window must refuse loudly")
+
+
+def test_incremental_publish_no_advance_then_advance():
+    rows = make_rows(date(2023, 6, 1), 1200)
+    old_rows = [r for r in rows if r["date"] <= "2026-06-04"]
+    old = build.summarize(old_rows, "2026-06-05T00:00:00+00:00", "x")
+    since = build.incremental_since(old["date_max"])
+    same_window = [r for r in old_rows if r["date"] >= since]
+    with tmp_root(old) as root:
+        # first incremental fetch, data stood still: fingerprint
+        # basis transition republishes once, numbers unchanged
+        rc = build.publish(same_window, "2026-06-06T00:00:00+00:00",
+                           unctad_live=False, base_summary=old)
+        assert rc == 0
+        s = json.loads((root / "data/summary.json").read_text())
+        assert s["monthly"] == old["monthly"]
+        assert s["rows"] == old["rows"]
+        assert s["total_portcalls"] == old["total_portcalls"]
+        assert build.check() == []
+        # second identical incremental fetch: true no-op
+        before = tree_hashes(root)
+        base2 = json.loads((root / "data/summary.json").read_text())
+        assert build.publish(same_window, "2026-06-07T00:00:00+00:00",
+                             unctad_live=False,
+                             base_summary=base2) == 0
+        assert tree_hashes(root) == before

@@ -43,13 +43,24 @@ Accumulation protection (aviation-project standard):
   (refusing it would keep even older data on the site); --force overrides
   the refusal. Offline rebuilds are exempt: rebuilding an old snapshot on
   purpose is disaster recovery, not stagnation.
-- quota discipline (2026-12-29): PortWatch shares a 6,000-request-
-  units/minute ArcGIS quota across all consumers and the weekly run
-  died on 429 twice. The fetch asks only for the 10 fields the
-  indicator reads (was 24), in 500-row pages paced 15s apart, with
-  retry backoff respecting the server's 60-second hint -- small and
-  slow enough that our own burst cannot saturate a minute, and each
-  request fits under more of the headroom other consumers leave.
+- quota discipline (2026-12-29): PortWatch is an ArcGIS Online
+  organisation whose 6,000-request-units/minute quota is org-wide --
+  every consumer of every IMF layer draws from it, and the weekly
+  run died on 429 three times with the org total at 8,160-13,013
+  units/minute. Esri weights a query at 1 unit (attribute-only), 2
+  (geometry+attribute) or 3 (statistics), regardless of fields or
+  rows returned, so our whole 18-page full-history fetch cost ~18
+  units: the saturation was never ours, and shrinking fields/pages
+  (the first two fixes) could not move it. What we control is how
+  many requests we expose to a saturated org and whether they are
+  cacheable: the live fetch is now incremental (an 800-day window,
+  one 5,000-row attribute-only request per port = 3
+  requests, ~3 units total, paced 15s apart, retry backoff
+  respecting the server's 60-second hint), merged over the
+  published monthly derivatives. `--full` re-fetches all history
+  (still one request per port) for an audit. Even this cannot
+  guarantee success while other consumers saturate the org; it
+  minimises our exposure and the failure stays loud, data untouched.
 """
 import argparse
 import csv
@@ -78,17 +89,15 @@ BASE = ("https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/"
         "Daily_Ports_Data/FeatureServer/0/query")
 # Only the fields the indicator actually reads. Until 2026-12-29 this
 # also asked for portname, portcalls_cargo and the twelve per-type
-# import/export breakdowns -- nothing downstream ever read them, but
-# every field on every daily row costs ArcGIS request units against
-# the shared 6,000-units/minute PortWatch quota (see fetch()), and
-# the 2026-12-28/29 runs died on 429 with the quota saturated
-# (8,160 units in the last minute). Dropping 14 of 24 fields cuts
-# each request's payload by well over half without touching any
-# published number: monthly/yearly aggregates, validation of the
-# fields that feed them, and the shrink/freshness guards are
-# unchanged. (The dropped breakdowns are also no longer validated --
-# they never fed a published figure, so a corrupt breakdown could
-# not have moved one.)
+# import/export breakdowns -- nothing downstream ever read them.
+# Dropping 14 of 24 fields cuts payload without touching any
+# published number (it does NOT cut ArcGIS request units, which are
+# per query, not per field -- see the quota note at fetch()).
+# Monthly/yearly aggregates, validation of the fields that feed
+# them, and the shrink/freshness guards are unchanged. (The dropped
+# breakdowns are also no longer validated -- they never fed a
+# published figure, so a corrupt breakdown could not have moved
+# one.)
 FIELDS = ("portid,date,portcalls,portcalls_container,portcalls_dry_bulk,"
           "portcalls_general_cargo,portcalls_roro,portcalls_tanker,"
           "import,export")
@@ -181,34 +190,56 @@ def norm_date(v):
     return str(v)[:10]
 
 
-# PortWatch is an ArcGIS Online FeatureServer with a shared
-# 6,000-request-units/minute quota. On 2026-12-28 the quota was
-# already exhausted by other consumers (first request of the run got
-# code 429 "API calls quota exceeded ... Retry after 60 sec"), and
-# the retry-only fix (#20) still failed on 2026-12-29: five attempts,
-# quota saturated (8,160 units in the last minute), data untouched.
-# Retrying a fat request into a saturated shared quota is not a fix;
-# the request itself has to get small and slow:
-# - FIELDS carries only the 10 fields the indicator reads (was 24);
-# - pages are 500 rows (was 1,000), so one request is ~1/5 the old
-#   payload and likelier to fit under whatever quota headroom other
-#   consumers leave;
-# - successive requests are paced REQUEST_INTERVAL apart, so our own
-#   burst can never saturate a minute by itself (18 pages for the
-#   current ~8,700 rows, 17 gaps x 15s of pacing);
-# - transient failures (429 quota, 5xx, network) are still retried
-#   with a backoff that respects the server's 60-second hint.
-# Worst case inside the workflow's 20 minutes: pacing ~4.3 min plus
-# one page's full retry ladder (~10.5 min) plus checkout/tests --
-# fits, with the loud failure (alert issue, nothing published) as
-# the honest outcome if the shared quota stays saturated longer.
+# PortWatch is an ArcGIS Online FeatureServer. Its
+# 6,000-request-units/minute quota applies to the whole IMF
+# organisation, not to this layer or to us: Esri weights a query at
+# 1 request unit (attribute-only), 2 (geometry+attribute) or 3
+# (aggregation/statistics) -- fields and rows returned do not enter
+# the weight. Three weekly runs died on 429 (2026-12-28, then
+# 2026-12-29 after the retry fix #20 at 8,160 org units/minute, then
+# after the lean-fields/small-pages fix #21 at 13,013): our entire
+# fetch was 18 attribute-only pages ~= 18 units, three orders of
+# magnitude under the org total, and the same request reported
+# wildly different unit counts per attempt (6,326-13,013) because
+# the number is the org's last minute, mostly other consumers.
+# Shrinking fields or pages therefore cannot fix this; only fewer
+# requests reduce our exposure to a saturated org:
+# - incremental window: only the last INCREMENTAL_WINDOW_DAYS days
+#   before the published date_max are fetched and merged over the
+#   published monthly derivatives (merge_summary); older history is
+#   carried from the published aggregates, so a PortWatch revision
+#   older than the window is picked up only by a `--full` audit;
+# - one request per port: maxRecordCountFactor=5 lifts the page cap
+#   to 5,000 rows (PortWatch FAQ), covering the ~830-row window --
+#   and even the full ~2,900-row history -- in a single page;
+# - returnGeometry=false: attribute-only, 1 unit (geometry would
+#   make it 2). cacheHint was considered and rejected: it needs the
+#   layer to declare supportsQueryWithCacheHint (unverified here)
+#   and a cache entry only exists after a first success, which the
+#   weekly post-update fetch by definition does not have;
+# - requests paced REQUEST_INTERVAL apart; transient failures
+#   (429 quota, 5xx, network) retried with a backoff respecting
+#   the server's 60-second hint. Worst case inside the workflow's
+#   20 minutes: 2 pacing gaps (30s) plus one request's full retry
+#   ladder (~10.5 min) plus checkout/tests -- fits, with the loud
+#   failure (alert issue, nothing published) as the honest outcome
+#   if the org stays saturated. No client-side change can guarantee
+#   success against other consumers' saturation; this minimises
+#   the number of requests that must each find headroom (18 -> 3).
 # Server-side aggregation (monthly statistics queries) was rejected:
-# it would blind the daily validation (gaps, duplicates, negative
-# days, type-sum per day) and break rows/fingerprint comparability
-# for no change in the published aggregates.
+# at 3 units/query it costs MORE quota than attribute rows, and it
+# would blind the daily validation (gaps, duplicates, negative
+# days, type-sum per day) for no change in published aggregates.
+# The window is 800 days so every daily-grain derivative stays
+# exact from the window alone even if date_max advances weeks:
+# yoy_same_period needs prev-year Jan 1 (up to ~731 days before a
+# late-December date_max), derived 13-week prev needs end-454, and
+# tanker regularity needs 365. merge_summary refuses loudly if the
+# window somehow does not cover those.
 FETCH_ATTEMPTS = 6
-PAGE_SIZE = 500
+PAGE_SIZE = 5000
 REQUEST_INTERVAL = 15
+INCREMENTAL_WINDOW_DAYS = 800
 _TRANSIENT_CODES = {429, 500, 502, 503, 504}
 
 
@@ -254,26 +285,51 @@ def _portwatch_query(params, sleep=time.sleep):
         sleep(delay)
 
 
-def fetch(sleep=time.sleep):
+def incremental_since(date_max):
+    """First day of the incremental window for a published date_max:
+    INCREMENTAL_WINDOW_DAYS before it, snapped to the month start so
+    every month in the window is fetched whole and can replace the
+    published monthly aggregate for that month."""
+    from datetime import timedelta
+    start = date.fromisoformat(date_max) - timedelta(
+        days=INCREMENTAL_WINDOW_DAYS)
+    return start.replace(day=1).isoformat()
+
+
+def fetch(sleep=time.sleep, since=None):
+    """Daily rows per port, one request per port in the normal case.
+
+    since=None fetches full history; since='YYYY-MM-DD' fetches only
+    date >= since (the incremental window). Either way a port's rows
+    fit one 5,000-row page (window ~830, full history ~2,900), so
+    the whole fetch is 3 attribute-only requests ~= 3 request units
+    against the org-wide 6,000/minute quota. Pagination remains as
+    the exceededTransferLimit safety net, never the normal path.
+    """
     rows = []
     first = True
     for pid in PORTS:
         offset = 0
         while True:
             if not first:
-                # Pace successive requests so our own burst stays a
-                # small fraction of the 6,000-units/minute quota
-                # (see the quota note above). Retries inside
-                # _portwatch_query already wait >=65s; this gap is
-                # between distinct pages/ports.
+                # Pace successive requests (see the quota note
+                # above). Retries inside _portwatch_query already
+                # wait >=65s; this gap is between distinct
+                # pages/ports.
                 sleep(REQUEST_INTERVAL)
             first = False
+            where = f"portid='{pid}'"
+            if since:
+                where += f" AND date >= TIMESTAMP '{since} 00:00:00'"
             # returnGeometry=false: geometry is never used, and the
-            # default (true) repeats each port's point on every daily
-            # row, inflating payload and request-unit cost.
+            # default (true) repeats each port's point on every
+            # daily row and doubles the query weight (2 units).
+            # maxRecordCountFactor=5 is the PortWatch-documented way
+            # to lift the 1,000-row page cap to 5,000.
             d = _portwatch_query(
-                {"where": f"portid='{pid}'", "outFields": FIELDS,
+                {"where": where, "outFields": FIELDS,
                  "f": "json", "returnGeometry": "false",
+                 "maxRecordCountFactor": 5,
                  "orderByFields": "date ASC",
                  "resultRecordCount": PAGE_SIZE,
                  "resultOffset": offset}, sleep=sleep)
@@ -414,6 +470,125 @@ def summarize(rows, stamp, sha, unctad=None):
         summary["unctad"] = unctad
     return summary
 
+
+def merge_summary(old, rows, stamp, sha, unctad=None):
+    """Summary from an incremental window merged over the published
+    monthly derivatives. `rows` is the fetched window (whole months,
+    from incremental_since(old date_max)); months inside the window
+    replace the published aggregates, older months are carried
+    unchanged -- so published history cannot move except by a
+    PortWatch revision inside the window, and the shrink/freshness
+    guards in publish() still compare the merged totals. Daily-grain
+    derivatives (derived, yoy) are computed from the window rows,
+    which the 800-day window covers exactly; if it somehow does not
+    (date_max jumped implausibly), this refuses loudly instead of
+    publishing a truncated derivative. The one figure a window
+    cannot see is a last-visible-tanker date older than the window:
+    it is carried from the published summary, never reset to None.
+    """
+    from datetime import timedelta
+    dates = sorted({norm_date(r["date"]) for r in rows})
+    date_max = dates[-1]
+    window_start = dates[0]
+    # Coverage proof for the daily-grain derivatives.
+    prev_jan1 = f"{int(date_max[:4]) - 1}-01-01"
+    if window_start > prev_jan1:
+        raise SystemExit(
+            f"incremental window starts {window_start}, after "
+            f"{prev_jan1}: yoy_same_period would be truncated; "
+            "run --full instead")
+    if date.fromisoformat(window_start) > \
+            date.fromisoformat(date_max) - timedelta(days=454):
+        raise SystemExit(
+            "incremental window too short for the 13-week YoY "
+            "derivative; run --full instead")
+    first_month = window_start[:7]
+    if window_start[8:] != "01":
+        raise SystemExit(
+            f"incremental window must start on a month boundary, "
+            f"got {window_start}")
+    new_monthly = monthly_aggregates(rows)
+    # A revision inside the window is legitimate PortWatch behaviour,
+    # but never silent: name every already-published month whose
+    # aggregate moves.
+    old_by_key = {(m["portid"], m["month"]): m for m in old["monthly"]}
+    for m in new_monthly:
+        prev = old_by_key.get((m["portid"], m["month"]))
+        if prev and m["month"] < old["date_max"][:7] and \
+                any(m[k] != prev[k] for k in
+                    ("days", "portcalls", "tanker", "container",
+                     "dry_bulk", "general_cargo", "roro",
+                     "import_est", "export_est")):
+            print(f"REVISION {m['portid']} {m['month']}: portcalls "
+                  f"{prev['portcalls']} -> {m['portcalls']}, days "
+                  f"{prev['days']} -> {m['days']} (inside "
+                  "incremental window)", file=sys.stderr)
+    kept = [m for m in old["monthly"] if m["month"] < first_month]
+    replaced_days = sum(m["days"] for m in old["monthly"]
+                        if m["month"] >= first_month)
+    monthly = sorted(kept + new_monthly,
+                     key=lambda m: (m["month"], m["portid"]))
+    yearly = defaultdict(lambda: defaultdict(float))
+    for m in monthly:
+        yearly[m["portid"]][m["month"][:4]] += m["portcalls"]
+    derived = derived_indicators(rows)
+    for pid, block in derived["ports"].items():
+        old_block = (old.get("derived") or {}).get("ports", {}).get(pid)
+        if old_block and old_block.get("tanker_last_visible_date") and (
+                not block["tanker_last_visible_date"]
+                or old_block["tanker_last_visible_date"]
+                > block["tanker_last_visible_date"]):
+            # Only reachable when the published last-visible date is
+            # outside (before) the window: carry it, recompute the
+            # open gap against the new date_max. A tanker day inside
+            # the window always wins because it is later.
+            if old_block["tanker_last_visible_date"] < window_start:
+                last = old_block["tanker_last_visible_date"]
+                gap = (date.fromisoformat(date_max)
+                       - date.fromisoformat(last)).days
+                block["tanker_last_visible_date"] = last
+                block["tanker_days_since_last_visible"] = gap
+                block["tanker_open_gap_days"] = gap
+    # Fingerprint basis changes with the incremental fetch: the full
+    # daily history is no longer re-fetched, so the fingerprint
+    # covers the merged monthly derivatives plus the window rows.
+    # publish() already treats a basis change with identical
+    # aggregates as a one-time republish (never a freshness reset).
+    fingerprint = hashlib.sha256(json.dumps(
+        {"monthly": monthly,
+         "window_rows_fingerprint": rows_fingerprint(rows)},
+        ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    summary = {"attribution": PORTWATCH_ATTRIBUTION,
+               "license": PORTWATCH_LICENSE_NOTE,
+               "source_url": PORTWATCH_SOURCE_URL,
+               "terms_url": IMF_TERMS_URL,
+               "raw_redistributed_in_current_tree": False,
+               "raw_present_in_git_history": True,
+               "rows_fingerprint": fingerprint,
+               "fetched_at": stamp, "raw_sha256": sha,
+               "rows": old["rows"] - replaced_days + len(rows),
+               "date_min": old["date_min"], "date_max": date_max,
+               "total_portcalls": sum(m["portcalls"] for m in monthly),
+               "yearly_portcalls": {PORTS[k]: dict(sorted(v.items()))
+                                    for k, v in yearly.items()},
+               "monthly": monthly,
+               "fetch_window": {"since": window_start,
+                                "rows_fetched": len(rows),
+                                "requests": len(PORTS),
+                                "basis": "incremental window merged "
+                                         "over published monthly "
+                                         "derivatives; older "
+                                         "history carried, "
+                                         "revisions older than the "
+                                         "window need --full"}}
+    summary["official_audit"] = official_audit(monthly)
+    summary["ais_coverage_by_year"] = ais_coverage_by_year(
+        monthly, date_max)
+    summary["derived"] = derived
+    summary["yoy_same_period"] = yoy_same_period(rows)
+    if unctad:
+        summary["unctad"] = unctad
+    return summary
 
 
 def _unctad_csv(table):
@@ -1186,12 +1361,14 @@ def latest_raw():
 
 
 def publish(rows, stamp, force=False, unctad_live=True, offline=False,
-            max_stale_days=STALE_MAX_AGE_DAYS):
+            max_stale_days=STALE_MAX_AGE_DAYS, base_summary=None):
     """Publish rows fetched at `stamp` (ISO). Exit codes: 0 published or
     explicit no-advance no-op, 2 shrink-guard refusal, 3 stale-data
     refusal (live fetch, no advance, date_max too old). Refusals and
     no-ops write nothing. `offline=True` marks a rebuild from the raw
-    snapshot: no ledger append, no freshness gate."""
+    snapshot: no ledger append, no freshness gate. With
+    `base_summary`, `rows` is an incremental window merged over that
+    published summary (merge_summary); guards compare merged totals."""
     stamp_date = date.fromisoformat(stamp[:10])
     problems = validate_rows(rows, today=stamp_date)
     if problems:
@@ -1202,6 +1379,9 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
          "license": PORTWATCH_LICENSE_NOTE,
          "redistribution": "local working copy only; raw daily rows "
                            "must not be committed or redistributed",
+         **({"fetch_window_since": min(norm_date(r["date"])
+                                       for r in rows)}
+            if base_summary else {}),
          "rows": rows},
         ensure_ascii=False, sort_keys=True).encode()
     # Reuse an identical local snapshot byte-for-byte (same stamp and
@@ -1242,7 +1422,10 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         unctad = {**unctad_doc, "raw_sha256": hashlib.sha256(upayload).hexdigest(),
                   "license_url": UNCTAD_LICENSE_URL,
                   "stale": unctad_stale}
-    summary = summarize(rows, stamp, sha, unctad=unctad)
+    summary = (merge_summary(base_summary, rows, stamp, sha,
+                             unctad=unctad)
+               if base_summary else
+               summarize(rows, stamp, sha, unctad=unctad))
     old = None
     old_path = ROOT / "data/summary.json"
     if old_path.exists():
@@ -1353,8 +1536,15 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
     (raw_dir / "SHA256SUMS.txt").write_text(
         ("\n".join(sums) + "\n") if sums else
         "# no redistributed raw snapshots (IMF raw is local-only)\n")
-    write_db(rows, stamp, sha, unctad=unctad,
-             fingerprint=summary["rows_fingerprint"])
+    if base_summary:
+        # Incremental: the local DB carries the published monthly
+        # grain only; a daily table of just the window would fail
+        # check()'s daily-rows == manifest-rows invariant and
+        # misrepresent itself as the full daily series.
+        write_db_from_summary(summary)
+    else:
+        write_db(rows, stamp, sha, unctad=unctad,
+                 fingerprint=summary["rows_fingerprint"])
     (ROOT / "data/summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1))
     html = render_site(summary)
@@ -1478,6 +1668,10 @@ def main(argv=None):
                     help="verify manifest/raw/DB offline and exit")
     ap.add_argument("--force", action="store_true",
                     help="publish even if the shrink/freshness guard trips")
+    ap.add_argument("--full", action="store_true",
+                    help="fetch full history instead of the incremental "
+                         "window (audit; picks up revisions older "
+                         "than the window)")
     ap.add_argument("--max-stale-days", type=int,
                     default=STALE_MAX_AGE_DAYS,
                     help="refuse a live fetch that has not advanced and "
@@ -1502,9 +1696,32 @@ def main(argv=None):
             # design; rebuild from the published derivatives.
             return rebuild_from_summary()
         doc = json.loads(read_raw_payload(raw))
+        if doc.get("fetch_window_since"):
+            # Incremental snapshot: its rows are a window, not the
+            # full history -- merge over the published summary or
+            # the shrink guard would (correctly) refuse it as a
+            # truncated series.
+            base = json.loads(
+                (ROOT / "data/summary.json").read_text())
+            return publish(doc["rows"], doc["fetched_at"],
+                           force=args.force, unctad_live=False,
+                           offline=True, base_summary=base)
         return publish(doc["rows"], doc["fetched_at"], force=args.force,
                        unctad_live=False, offline=True)
     stamp = datetime.now(timezone.utc).isoformat()
+    summary_path = ROOT / "data/summary.json"
+    if not args.full and summary_path.exists():
+        # Incremental: 3 requests total against the org-wide quota
+        # (see the quota note at fetch()), merged over the published
+        # monthly derivatives.
+        base = json.loads(summary_path.read_text())
+        since = incremental_since(base["date_max"])
+        print(f"incremental fetch since {since} "
+              f"(published date_max {base['date_max']})",
+              file=sys.stderr)
+        return publish(fetch(since=since), stamp, force=args.force,
+                       max_stale_days=args.max_stale_days,
+                       base_summary=base)
     return publish(fetch(), stamp, force=args.force,
                    max_stale_days=args.max_stale_days)
 
