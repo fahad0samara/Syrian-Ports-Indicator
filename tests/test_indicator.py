@@ -1190,8 +1190,40 @@ def test_fetch_retries_quota_429_then_succeeds(monkeypatch):
                         _fake_urlopen(responses, urls))
     rows = build.fetch(sleep=sleeps.append)
     assert [r["portid"] for r in rows] == list(build.PORTS)
-    assert sleeps == [65]  # server hint 60s + 5s margin
+    # server hint 60s + 5s margin, then pacing between ports
+    assert sleeps == [65, build.REQUEST_INTERVAL, build.REQUEST_INTERVAL]
     assert all("returnGeometry=false" in u for u in urls)
+
+
+def test_fetch_requests_are_lean_and_paced(monkeypatch):
+    # Root-cause quota discipline (2026-12-29): only the fields the
+    # indicator reads, small pages, paced requests -- our own burst
+    # must never saturate the shared 6,000-units/minute quota.
+    assert build.FIELDS.split(",") == [
+        "portid", "date", "portcalls", "portcalls_container",
+        "portcalls_dry_bulk", "portcalls_general_cargo",
+        "portcalls_roro", "portcalls_tanker", "import", "export"]
+    responses = []
+    for pid in build.PORTS:
+        responses.append({"features": [
+            {"attributes": {"portid": pid}}] * build.PAGE_SIZE})
+        responses.append({"features": [{"attributes": {"portid": pid}}]})
+    urls, sleeps = [], []
+    monkeypatch.setattr(build.urllib.request, "urlopen",
+                        _fake_urlopen(responses, urls))
+    rows = build.fetch(sleep=sleeps.append)
+    assert len(rows) == len(build.PORTS) * (build.PAGE_SIZE + 1)
+    assert len(urls) == 2 * len(build.PORTS)
+    # every gap between successive requests is paced, none before first
+    assert sleeps == [build.REQUEST_INTERVAL] * (len(urls) - 1)
+    assert build.REQUEST_INTERVAL >= 10  # <=6 requests/minute, ever
+    for u in urls:
+        q = dict(p.split("=", 1) for p in u.split("?", 1)[1].split("&"))
+        from urllib.parse import unquote_plus
+        assert unquote_plus(q["outFields"]) == build.FIELDS
+        assert q["resultRecordCount"] == str(build.PAGE_SIZE)
+        assert build.PAGE_SIZE <= 500
+        assert "portname" not in u and "import_container" not in u
 
 
 def test_fetch_persistent_429_fails_loudly(monkeypatch):
@@ -1206,7 +1238,9 @@ def test_fetch_persistent_429_fails_loudly(monkeypatch):
     else:
         raise AssertionError("persistent 429 must raise, not publish")
     assert len(urls) == build.FETCH_ATTEMPTS
-    assert sleeps == [65, 65, 130, 180]
+    # backoff respects the 60s hint and grows; no pacing sleep is
+    # charged before the first request or between retries of it
+    assert sleeps == [65, 65, 130, 180, 180]
 
 
 def test_fetch_nontransient_error_not_retried(monkeypatch):
@@ -1233,10 +1267,84 @@ def test_fetch_paginates_on_exceeded_transfer_limit(monkeypatch):
                           "exceededTransferLimit": True})
         responses.append({"features": [{"attributes": {"portid": pid,
                                                        "n": 2}}]})
-    urls = []
+    urls, sleeps = [], []
     monkeypatch.setattr(build.urllib.request, "urlopen",
                         _fake_urlopen(responses, urls))
-    rows = build.fetch(sleep=lambda s: None)
+    rows = build.fetch(sleep=sleeps.append)
     assert [(r["portid"], r["n"]) for r in rows] == [
         (pid, n) for pid in build.PORTS for n in (1, 2)]
     assert "resultOffset=1" in urls[1]
+    assert sleeps == [build.REQUEST_INTERVAL] * (len(urls) - 1)
+
+
+# --- lean-field fingerprint transition (2026-12-29) ---------------------
+# Dropping the 14 unused fields changes the rows fingerprint basis.
+# The published 24-field fingerprint cannot match the first lean
+# fetch even when the data stood still; that must republish exactly
+# once with identical numbers (never silently, never as a freshness
+# reset for stale data), and offline rebuilds must preserve the
+# published fingerprint until the live transition happens.
+
+def test_fingerprint_ignores_dropped_fields_and_date_format():
+    rows = make_rows(date(2024, 12, 30), 370)
+    fp = build.rows_fingerprint(rows)
+    fat = [dict(r, portname="x", portcalls_cargo=9, import_tanker=3,
+                export_roro=1) for r in rows]
+    assert build.rows_fingerprint(fat) == fp
+    epoch = [dict(r) for r in rows]
+    from datetime import datetime, timezone
+    epoch[0]["date"] = int(datetime.fromisoformat(
+        epoch[0]["date"]).replace(tzinfo=timezone.utc).timestamp() * 1000)
+    assert build.rows_fingerprint(epoch) == fp
+    changed = [dict(r) for r in rows]
+    changed[0]["export"] += 1
+    assert build.rows_fingerprint(changed) != fp
+
+
+def test_lean_transition_republishes_once_numbers_unchanged():
+    rows = make_rows(date(2024, 12, 30), 370)  # to 2026-01-03
+    old = build.summarize(rows, "2026-01-04T00:00:00+00:00", "x")
+    old["rows_fingerprint"] = "0" * 64  # legacy 24-field basis
+    with tmp_root(old) as root:
+        rc = build.publish(rows, "2026-01-06T00:00:00+00:00",
+                           unctad_live=False)
+        assert rc == 0
+        s = json.loads((root / "data/summary.json").read_text())
+        # numbers identical, fingerprint now on the lean basis
+        assert s["monthly"] == old["monthly"]
+        assert s["yearly_portcalls"] == old["yearly_portcalls"]
+        assert s["total_portcalls"] == old["total_portcalls"]
+        assert s["date_max"] == old["date_max"]
+        assert s["rows_fingerprint"] == build.rows_fingerprint(rows)
+        assert build.check() == []
+        # second identical fetch is a true no-op again
+        before = tree_hashes(root)
+        assert build.publish(rows, "2026-01-07T00:00:00+00:00",
+                             unctad_live=False) == 0
+        assert tree_hashes(root) == before
+
+
+def test_lean_transition_never_restamps_stale_data():
+    rows = make_rows(date(2024, 12, 30), 370)
+    old = build.summarize(rows, "2026-01-04T00:00:00+00:00", "x")
+    old["rows_fingerprint"] = "0" * 64
+    with tmp_root(old) as root:
+        before = tree_hashes(root)
+        rc = build.publish(rows, "2026-02-01T00:00:00+00:00",
+                           unctad_live=False)
+        assert rc == 3 and tree_hashes(root) == before
+
+
+def test_offline_rebuild_preserves_published_fingerprint():
+    rows = make_rows(date(2024, 12, 30), 370)
+    old = build.summarize(rows, "2026-01-04T00:00:00+00:00", "x")
+    old["rows_fingerprint"] = "0" * 64
+    with tmp_root(old) as root:
+        rc = build.publish(rows, "2026-01-04T00:00:00+00:00",
+                           unctad_live=False, offline=True)
+        assert rc == 0
+        s = json.loads((root / "data/summary.json").read_text())
+        man = json.loads((root / "data/manifest.json").read_text())
+        assert s["rows_fingerprint"] == "0" * 64
+        assert man["rows_fingerprint"] == "0" * 64
+        assert s["monthly"] == old["monthly"]
