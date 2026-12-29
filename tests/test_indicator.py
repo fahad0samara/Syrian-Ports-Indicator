@@ -1246,7 +1246,7 @@ def test_fetch_persistent_429_fails_loudly(monkeypatch):
     assert len(urls) == build.FETCH_ATTEMPTS
     # backoff respects the 60s hint and grows; no pacing sleep is
     # charged before the first request or between retries of it
-    assert sleeps == [65, 65, 130, 180, 180]
+    assert sleeps == [65, 65, 130, 260, 520, 600, 600, 600, 600]
 
 
 def test_fetch_nontransient_error_not_retried(monkeypatch):
