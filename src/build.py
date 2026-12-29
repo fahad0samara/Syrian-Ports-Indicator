@@ -43,6 +43,13 @@ Accumulation protection (aviation-project standard):
   (refusing it would keep even older data on the site); --force overrides
   the refusal. Offline rebuilds are exempt: rebuilding an old snapshot on
   purpose is disaster recovery, not stagnation.
+- quota discipline (2026-12-29): PortWatch shares a 6,000-request-
+  units/minute ArcGIS quota across all consumers and the weekly run
+  died on 429 twice. The fetch asks only for the 10 fields the
+  indicator reads (was 24), in 500-row pages paced 15s apart, with
+  retry backoff respecting the server's 60-second hint -- small and
+  slow enough that our own burst cannot saturate a minute, and each
+  request fits under more of the headroom other consumers leave.
 """
 import argparse
 import csv
@@ -69,11 +76,22 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTS = {"port26": "اللاذقية", "port2227": "طرطوس", "port2228": "بانياس"}
 BASE = ("https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/"
         "Daily_Ports_Data/FeatureServer/0/query")
-FIELDS = ("portid,portname,date,portcalls,portcalls_container,portcalls_dry_bulk,"
-          "portcalls_general_cargo,portcalls_roro,portcalls_tanker,portcalls_cargo,"
-          "import,export,import_container,export_container,import_dry_bulk,"
-          "export_dry_bulk,import_general_cargo,export_general_cargo,"
-          "import_roro,export_roro,import_tanker,export_tanker,import_cargo,export_cargo")
+# Only the fields the indicator actually reads. Until 2026-12-29 this
+# also asked for portname, portcalls_cargo and the twelve per-type
+# import/export breakdowns -- nothing downstream ever read them, but
+# every field on every daily row costs ArcGIS request units against
+# the shared 6,000-units/minute PortWatch quota (see fetch()), and
+# the 2026-12-28/29 runs died on 429 with the quota saturated
+# (8,160 units in the last minute). Dropping 14 of 24 fields cuts
+# each request's payload by well over half without touching any
+# published number: monthly/yearly aggregates, validation of the
+# fields that feed them, and the shrink/freshness guards are
+# unchanged. (The dropped breakdowns are also no longer validated --
+# they never fed a published figure, so a corrupt breakdown could
+# not have moved one.)
+FIELDS = ("portid,date,portcalls,portcalls_container,portcalls_dry_bulk,"
+          "portcalls_general_cargo,portcalls_roro,portcalls_tanker,"
+          "import,export")
 TYPE_FIELDS = ["portcalls_container", "portcalls_dry_bulk",
                "portcalls_general_cargo", "portcalls_roro", "portcalls_tanker"]
 TYPE_KEYS = {"portcalls_container": "container", "portcalls_dry_bulk": "dry_bulk",
@@ -82,7 +100,7 @@ TYPE_KEYS = {"portcalls_container": "container", "portcalls_dry_bulk": "dry_bulk
 # Every numeric field PortWatch is asked for; all must be present, finite
 # and non-negative in every row (see validate_rows).
 NUMERIC_FIELDS = [f for f in FIELDS.split(",")
-                  if f not in ("portid", "portname", "date")]
+                  if f not in ("portid", "date")]
 # Freshness threshold: a live fetch whose date_max is older than this AND
 # which has not advanced past the published data is refused (exit 3).
 # PortWatch normally lags ~5 days, so 14 leaves a missed weekly cycle of
@@ -163,17 +181,34 @@ def norm_date(v):
     return str(v)[:10]
 
 
-# PortWatch is an ArcGIS Online FeatureServer with a shared per-minute
-# request-unit quota. On 2026-12-28 the quota was exhausted by other
-# consumers (first request of the run already got code 429 "API calls
-# quota exceeded ... Retry after 60 sec"), and fetch() crashed the
-# weekly refresh with exit 1 before validation or the shrink guard.
-# Transient failures (429 quota, 5xx, network) are retried with a
-# backoff that respects the server's retry hint; the weekly workflow
-# allows 20 minutes, so five attempts (~7.5 min of waiting worst case)
-# fit comfortably. A non-transient error still fails immediately, and
-# exhausted retries still fail loudly -- nothing is published.
-FETCH_ATTEMPTS = 5
+# PortWatch is an ArcGIS Online FeatureServer with a shared
+# 6,000-request-units/minute quota. On 2026-12-28 the quota was
+# already exhausted by other consumers (first request of the run got
+# code 429 "API calls quota exceeded ... Retry after 60 sec"), and
+# the retry-only fix (#20) still failed on 2026-12-29: five attempts,
+# quota saturated (8,160 units in the last minute), data untouched.
+# Retrying a fat request into a saturated shared quota is not a fix;
+# the request itself has to get small and slow:
+# - FIELDS carries only the 10 fields the indicator reads (was 24);
+# - pages are 500 rows (was 1,000), so one request is ~1/5 the old
+#   payload and likelier to fit under whatever quota headroom other
+#   consumers leave;
+# - successive requests are paced REQUEST_INTERVAL apart, so our own
+#   burst can never saturate a minute by itself (18 pages for the
+#   current ~8,700 rows, 17 gaps x 15s of pacing);
+# - transient failures (429 quota, 5xx, network) are still retried
+#   with a backoff that respects the server's 60-second hint.
+# Worst case inside the workflow's 20 minutes: pacing ~4.3 min plus
+# one page's full retry ladder (~10.5 min) plus checkout/tests --
+# fits, with the loud failure (alert issue, nothing published) as
+# the honest outcome if the shared quota stays saturated longer.
+# Server-side aggregation (monthly statistics queries) was rejected:
+# it would blind the daily validation (gaps, duplicates, negative
+# days, type-sum per day) and break rows/fingerprint comparability
+# for no change in the published aggregates.
+FETCH_ATTEMPTS = 6
+PAGE_SIZE = 500
+REQUEST_INTERVAL = 15
 _TRANSIENT_CODES = {429, 500, 502, 503, 504}
 
 
@@ -221,24 +256,34 @@ def _portwatch_query(params, sleep=time.sleep):
 
 def fetch(sleep=time.sleep):
     rows = []
+    first = True
     for pid in PORTS:
         offset = 0
         while True:
+            if not first:
+                # Pace successive requests so our own burst stays a
+                # small fraction of the 6,000-units/minute quota
+                # (see the quota note above). Retries inside
+                # _portwatch_query already wait >=65s; this gap is
+                # between distinct pages/ports.
+                sleep(REQUEST_INTERVAL)
+            first = False
             # returnGeometry=false: geometry is never used, and the
             # default (true) repeats each port's point on every daily
             # row, inflating payload and request-unit cost.
             d = _portwatch_query(
                 {"where": f"portid='{pid}'", "outFields": FIELDS,
                  "f": "json", "returnGeometry": "false",
-                 "orderByFields": "date ASC", "resultRecordCount": 1000,
+                 "orderByFields": "date ASC",
+                 "resultRecordCount": PAGE_SIZE,
                  "resultOffset": offset}, sleep=sleep)
             feats = [f["attributes"] for f in d.get("features", [])]
             rows += feats
             # exceededTransferLimit is authoritative when present: a
-            # server-side page cap below 1000 must not truncate the
-            # series (validation would catch the gaps, but only by
-            # failing the whole refresh).
-            if not feats or (len(feats) < 1000
+            # server-side page cap below PAGE_SIZE must not truncate
+            # the series (validation would catch the gaps, but only
+            # by failing the whole refresh).
+            if not feats or (len(feats) < PAGE_SIZE
                              and not d.get("exceededTransferLimit")):
                 break
             offset += len(feats)
@@ -840,9 +885,23 @@ def is_no_advance(new, old):
 
 def rows_fingerprint(rows):
     """Order-insensitive fingerprint of the data rows alone (no stamp),
-    so two fetches of identical data fingerprint identically."""
-    canon = sorted(rows, key=lambda r: (str(r.get("portid")),
-                                        norm_date(r.get("date"))))
+    so two fetches of identical data fingerprint identically.
+
+    Rows are projected onto FIELDS (the fields the indicator reads)
+    with dates normalised, so the fingerprint tracks the data, not
+    the payload shape: a pre-2026-12-29 raw snapshot carrying the 14
+    dropped fields fingerprints the same as a fresh lean fetch of
+    the same days. The published fingerprint from before this change
+    was computed over the full 24-field rows, so it cannot match the
+    first lean fetch even when nothing moved -- publish() treats
+    that one transition explicitly (identical aggregates republish
+    once with the new fingerprint; stale identical aggregates are
+    still refused, never re-stamped as fresh)."""
+    fields = FIELDS.split(",")
+    canon = sorted(
+        ({f: (norm_date(r.get("date")) if f == "date" else r.get(f))
+          for f in fields} for r in rows),
+        key=lambda r: (str(r.get("portid")), r["date"]))
     return hashlib.sha256(json.dumps(
         canon, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -915,17 +974,19 @@ def _finish_db(con, tmp):
     tmp.replace(ROOT / "data/ports.db")
 
 
-def write_db(rows, stamp, sha, unctad=None):
+def write_db(rows, stamp, sha, unctad=None, fingerprint=None):
     """Local DB from fetched rows. The daily table mirrors the local
     raw working copy; ports.db is gitignored and never published.
-    monthly_derived is the published grain."""
+    monthly_derived is the published grain. `fingerprint` overrides
+    the meta rows_fingerprint (offline rebuild preserving the
+    published one across the 2026-12-29 field-set transition)."""
     tmp = ROOT / "data/ports.db.tmp"
     if tmp.exists():
         tmp.unlink()
     con = sqlite3.connect(tmp)
     cols = FIELDS.split(",")
     con.execute(
-        f"CREATE TABLE daily ({','.join(c + ' TEXT' if c in ('portid', 'portname') else c + ' REAL' for c in cols)}, "
+        f"CREATE TABLE daily ({','.join(c + ' TEXT' if c == 'portid' else c + ' REAL' for c in cols)}, "
         "PRIMARY KEY(portid,date))")
     for r in rows:
         r = dict(r)
@@ -939,7 +1000,7 @@ def write_db(rows, stamp, sha, unctad=None):
         SUM(portcalls_general_cargo) general_cargo, SUM(portcalls_roro) roro,
         SUM(import) import_est, SUM(export) export_est
         FROM daily GROUP BY portid, month""")
-    _db_meta(con, stamp, sha, rows_fingerprint(rows))
+    _db_meta(con, stamp, sha, fingerprint or rows_fingerprint(rows))
     _db_monthly_and_unctad(con, monthly_aggregates(rows), unctad)
     _finish_db(con, tmp)
 
@@ -1195,19 +1256,36 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
               + "\n- ".join(shrink), file=sys.stderr)
         return 2
     age = data_age_days(summary, stamp_date)
+    # Aggregates identical to the published ones (rows, range, total,
+    # monthly and yearly): nothing a reader sees would move. This is
+    # deliberately separate from the row fingerprint below -- since
+    # 2026-12-29 the fingerprint is computed over the lean field set,
+    # so the first lean fetch cannot match the published 24-field
+    # fingerprint even when the data stood still.
+    aggregates_same = bool(old) and is_no_advance(summary, old) and \
+        summary["monthly"] == old.get("monthly") and \
+        summary["yearly_portcalls"] == old.get("yearly_portcalls")
+    if offline and aggregates_same and old.get("rows_fingerprint"):
+        # Offline rebuild of the published data (possibly from a
+        # pre-lean raw snapshot): preserve the published fingerprint
+        # so summary/manifest/ledger/DB stay in agreement and the
+        # rebuild stays byte-identical. The next live fetch performs
+        # the one-time fingerprint transition.
+        summary["rows_fingerprint"] = old["rows_fingerprint"]
     if not offline:
         # A changed UNCTAD payload is an advance even if PortWatch stood
         # still (compare data only: fetched_at changes every fetch).
         unctad_changed = bool(unctad) and (
             not old or not old.get("unctad")
             or old["unctad"].get("data") != unctad["data"])
-        no_advance = is_no_advance(summary, old) and not unctad_changed
-        if no_advance and old and old.get("rows_fingerprint"):
+        fingerprint_same = None
+        if aggregates_same and old.get("rows_fingerprint"):
             # Published fingerprint: works in a clean checkout with no
             # local raw, so a same-total historical revision still
             # publishes instead of being swallowed as a no-op.
-            no_advance = old["rows_fingerprint"] == rows_fingerprint(rows)
-        elif no_advance:
+            fingerprint_same = \
+                old["rows_fingerprint"] == summary["rows_fingerprint"]
+        elif aggregates_same:
             # Confirm with the rows themselves when the previous raw
             # snapshot is readable, so a same-total historical revision
             # still publishes.
@@ -1215,18 +1293,25 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
             if prev_raw:
                 try:
                     prev = json.loads(read_raw_payload(prev_raw))
-                    no_advance = rows_fingerprint(prev["rows"]) == \
-                        rows_fingerprint(rows)
+                    fingerprint_same = rows_fingerprint(prev["rows"]) == \
+                        summary["rows_fingerprint"]
                 except Exception:
-                    pass  # unreadable previous raw: trust summary fields
+                    pass  # unreadable previous raw: trust aggregates
+        no_advance = aggregates_same and not unctad_changed and \
+            fingerprint_same is not False
+        if aggregates_same and not unctad_changed and not force and \
+                age > max_stale_days:
+            # Stale and unmoved: refuse even if the fingerprint
+            # differs (field-set transition or a within-month
+            # revision that moves no published aggregate). Stale data
+            # must never be re-stamped as a fresh fetch.
+            print(f"REFUSED (freshness guard): PortWatch has not "
+                  f"advanced past {summary['date_max']}, which is "
+                  f"{age} days old (> {max_stale_days}); published "
+                  f"data untouched. Source may have stalled.",
+                  file=sys.stderr)
+            return 3
         if no_advance and not force:
-            if age > max_stale_days:
-                print(f"REFUSED (freshness guard): PortWatch has not "
-                      f"advanced past {summary['date_max']}, which is "
-                      f"{age} days old (> {max_stale_days}); published "
-                      f"data untouched. Source may have stalled.",
-                      file=sys.stderr)
-                return 3
             print(f"no advance: PortWatch still at {summary['date_max']} "
                   f"({age} days old); nothing written")
             return 0
@@ -1268,7 +1353,8 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
     (raw_dir / "SHA256SUMS.txt").write_text(
         ("\n".join(sums) + "\n") if sums else
         "# no redistributed raw snapshots (IMF raw is local-only)\n")
-    write_db(rows, stamp, sha, unctad=unctad)
+    write_db(rows, stamp, sha, unctad=unctad,
+             fingerprint=summary["rows_fingerprint"])
     (ROOT / "data/summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=1))
     html = render_site(summary)
