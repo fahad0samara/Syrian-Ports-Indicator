@@ -131,6 +131,23 @@ UNCTAD_ATTRIBUTION = ("Source: United Nations Trade and Development Data Hub "
                       "Transmodal data). CC BY 3.0 IGO. Values shown are "
                       "derived/transformed from the source series.")
 UNCTAD_LICENSE_URL = "https://creativecommons.org/licenses/by/3.0/igo/"
+# Machine-checked scope (2027-01-02 hardening): the panel is a
+# quarterly, container-only, scheduled-connectivity index. It is
+# stamped into summary["unctad"]["scope"] and verified by check(), so
+# the scope is data, not only prose. Forbidden keys would turn the
+# index into a volume/tanker/AIS claim or smuggle raw rows in; exact
+# key names only, so the published raw_file/raw_sha256 provenance
+# fields (CC BY 3.0 IGO snapshot, policy unchanged) stay legal.
+UNCTAD_SCOPE = {"frequency": "quarterly",
+                "vessel_scope": "container_only",
+                "measure": "scheduled_connectivity_index"}
+UNCTAD_PORTS = ("SYLTK", "SYTTS")  # Latakia, Tartous; no Banias row
+UNCTAD_FORBIDDEN_KEYS = {
+    "portcalls", "tanker", "tankers", "tonnes", "tons", "volume",
+    "teu", "cargo", "ais", "rows", "raw", "daily", "vessel_count",
+    "calls",
+}
+_QUARTER_RE = re.compile(r"^\d{4}-Q[1-4]$")
 # Full PortWatch attribution as recommended by IMF PortWatch FAQs:
 # raw AIS comes from the UN Global Platform (provider Kpler), the
 # estimates from the IMF PortWatch team. Every published derivative
@@ -618,6 +635,105 @@ def _qkey(label):
     return f"{y}-{q}"
 
 
+def _unctad_series_problems(name, series):
+    problems = []
+    if not isinstance(series, list) or not series:
+        return [f"{name}: empty series"]
+    quarters = []
+    for row in series:
+        if not isinstance(row, dict):
+            problems.append(f"{name}: non-dict row")
+            continue
+        q = row.get("quarter")
+        if not _QUARTER_RE.match(str(q or "")):
+            problems.append(f"{name}: bad quarter {q!r}")
+        quarters.append(q)
+        idx = row.get("index")
+        if isinstance(idx, bool) or not isinstance(idx, (int, float)) \
+                or not math.isfinite(idx) or idx <= 0:
+            problems.append(f"{name}: bad index {idx!r} at {q}")
+        for k in ("yoy_pct", "qoq_pct"):
+            v = row.get(k)
+            if v is not None and (isinstance(v, bool)
+                                  or not isinstance(v, (int, float))
+                                  or not math.isfinite(v)):
+                problems.append(f"{name}: bad {k} {v!r} at {q}")
+        rank = row.get("rank")
+        if rank is not None and (isinstance(rank, bool)
+                                 or not isinstance(rank, int)
+                                 or rank < 1):
+            problems.append(f"{name}: bad rank {rank!r} at {q}")
+    if quarters != sorted(set(quarters)):
+        problems.append(f"{name}: quarters not sorted/unique "
+                        "(duplicate or out-of-order quarter)")
+    return problems
+
+
+def validate_unctad_data(data):
+    """Problems with a UNCTAD data block; empty means publishable.
+
+    Fail-closed (2027-01-02): both port codes must be present --
+    a missing SYTTS used to reach render and KeyError the whole
+    weekly publish, PortWatch included. Duplicate quarters and
+    non-finite/non-positive index values are refused here, at fetch
+    or snapshot load, so publish() can fall back to the snapshot or
+    to no UNCTAD section instead of crashing or printing nonsense.
+    """
+    if not isinstance(data, dict):
+        return ["unctad data is not a dict"]
+    problems = _unctad_series_problems("lsci_syria",
+                                       data.get("lsci_syria"))
+    plsci = data.get("plsci")
+    if not isinstance(plsci, dict) or set(plsci) != set(UNCTAD_PORTS):
+        got = sorted(plsci) if isinstance(plsci, dict) else plsci
+        problems.append(f"plsci codes {got} != {sorted(UNCTAD_PORTS)} "
+                        "(both SYLTK and SYTTS are required)")
+        plsci = plsci if isinstance(plsci, dict) else {}
+    for code in UNCTAD_PORTS:
+        if code in plsci:
+            problems += _unctad_series_problems(f"plsci[{code}]",
+                                                plsci[code])
+    lsci = data.get("lsci_syria") or []
+    if isinstance(lsci, list) and 0 < len(lsci) < 80:
+        problems.append(f"lsci_syria too short: {len(lsci)}")
+    ltk = plsci.get("SYLTK") or []
+    if isinstance(ltk, list) and 0 < len(ltk) < 80:
+        problems.append(f"plsci[SYLTK] too short: {len(ltk)}")
+    return problems
+
+
+def _walk_keys(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield str(k).lower()
+            yield from _walk_keys(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk_keys(v)
+
+
+def unctad_block_problems(block):
+    """Scope/licence/forbidden-key check on summary["unctad"]."""
+    if not isinstance(block, dict):
+        return ["unctad block is not a dict"]
+    problems = []
+    if block.get("scope") != UNCTAD_SCOPE:
+        problems.append(f"unctad scope {block.get('scope')!r} != "
+                        f"{UNCTAD_SCOPE!r}")
+    if block.get("license_url") != UNCTAD_LICENSE_URL:
+        problems.append("unctad license_url is not CC BY 3.0 IGO")
+    for marker in ("United Nations Trade and Development Data Hub",
+                   "CC BY 3.0 IGO", "derived/transformed"):
+        if marker not in str(block.get("attribution") or ""):
+            problems.append(f"unctad attribution missing {marker!r}")
+    bad = UNCTAD_FORBIDDEN_KEYS & set(_walk_keys(block))
+    if bad:
+        problems.append("unctad forbidden (volume/tanker/raw/AIS) "
+                        f"keys: {sorted(bad)}")
+    problems += validate_unctad_data(block.get("data"))
+    return problems
+
+
 def fetch_unctad():
     """Syria LSCI + Latakia/Tartous PLSCI quarterly series (real fetch)."""
     lsci = []
@@ -630,17 +746,19 @@ def fetch_unctad():
                          "rank": int(float(r["M8004_Value"])) if r.get("M8004_Value") else None})
     plsci = {}
     for r in _unctad_csv("US.PLSCI"):
-        if r.get("Port_Code") in ("SYLTK", "SYTTS") and r.get("M6047_Value"):
+        if r.get("Port_Code") in UNCTAD_PORTS and r.get("M6047_Value"):
             plsci.setdefault(r["Port_Code"], []).append(
                 {"quarter": _qkey(r["Quarter_Label"]),
                  "index": float(r["M6047_Value"])})
     for v in plsci.values():
         v.sort(key=lambda x: x["quarter"])
     lsci.sort(key=lambda x: x["quarter"])
-    if len(lsci) < 80 or len(plsci.get("SYLTK", [])) < 80:
-        raise RuntimeError(f"UNCTAD series too short: LSCI {len(lsci)}, "
-                           f"PLSCI { {k: len(v) for k, v in plsci.items()} }")
-    return {"lsci_syria": lsci, "plsci": plsci}
+    data = {"lsci_syria": lsci, "plsci": plsci}
+    problems = validate_unctad_data(data)
+    if problems:
+        raise RuntimeError("UNCTAD series refused: "
+                           + "; ".join(problems))
+    return data
 
 
 def read_raw_payload(path):
@@ -1138,18 +1256,21 @@ def _db_monthly_and_unctad(con, monthly, unctad):
         [(m["portid"], m["month"], m["days"], m["portcalls"], m["tanker"],
           m["container"], m["dry_bulk"], m["general_cargo"], m["roro"],
           m["import_est"], m["export_est"]) for m in monthly])
-    if unctad:
+    udata = (unctad or {}).get("data") or {}
+    if udata.get("lsci_syria") or udata.get("plsci"):
         con.execute("CREATE TABLE unctad_lsci_syria (quarter TEXT PRIMARY KEY,"
                     " idx REAL, yoy_pct REAL, qoq_pct REAL, rank INTEGER)")
         con.executemany("INSERT INTO unctad_lsci_syria VALUES (?,?,?,?,?)",
-                        [(q["quarter"], q["index"], q["yoy_pct"], q["qoq_pct"],
-                          q["rank"]) for q in unctad["data"]["lsci_syria"]])
+                        [(q["quarter"], q["index"], q.get("yoy_pct"),
+                          q.get("qoq_pct"), q.get("rank"))
+                         for q in udata.get("lsci_syria") or []])
         con.execute("CREATE TABLE unctad_plsci (port_code TEXT, quarter TEXT,"
                     " idx REAL, PRIMARY KEY(port_code,quarter))")
         con.executemany("INSERT INTO unctad_plsci VALUES (?,?,?)",
                         [(code, q["quarter"], q["index"])
-                         for code, series in unctad["data"]["plsci"].items()
-                         for q in series])
+                         for code, series in
+                         (udata.get("plsci") or {}).items()
+                         for q in series or []])
 
 
 def _finish_db(con, tmp):
@@ -1296,6 +1417,13 @@ def check():
             summary["date_max"] != manifest["date_max"]:
         problems.append("summary/manifest counts disagree")
     unctad = summary.get("unctad") or {}
+    if unctad:
+        # Scope is machine-checked data, not prose: quarterly,
+        # container-only, scheduled connectivity; no volume/tanker/
+        # AIS/raw key may enter the block, and both port series
+        # must be present and sane. An absent block is legitimate
+        # (UNCTAD failure never blocks PortWatch).
+        problems += unctad_block_problems(unctad)
     if unctad.get("raw_file"):
         uraw = ROOT / unctad["raw_file"]
         if not uraw.exists():
@@ -1412,6 +1540,11 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         except Exception:
             pass  # unreadable local copy: rewrite it below
     sha = hashlib.sha256(payload).hexdigest()
+    # UNCTAD failure must never block the PortWatch publish: a failed
+    # or refused fetch falls back to the snapshot, and a missing or
+    # invalid snapshot falls back to no UNCTAD section at all (the
+    # render shows an explicit no-numbers state). Every fallback is
+    # loud on stderr and stamped stale; nothing is silently invented.
     unctad_doc, unctad_stale = None, False
     if unctad_live:
         try:
@@ -1421,10 +1554,24 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
         except Exception as e:  # quarterly source: reuse snapshot, say so
             print(f"UNCTAD fetch failed ({e}); reusing snapshot",
                   file=sys.stderr)
-            unctad_doc, _ = load_unctad_snapshot()
             unctad_stale = True
-    else:
-        unctad_doc, _ = load_unctad_snapshot()
+    if unctad_doc is None:
+        try:
+            doc, _ = load_unctad_snapshot()
+            problems = (validate_unctad_data(doc.get("data"))
+                        if doc else ["no UNCTAD snapshot"])
+            if problems:
+                print("UNCTAD snapshot refused ("
+                      + "; ".join(problems)
+                      + "); publishing PortWatch without UNCTAD",
+                      file=sys.stderr)
+                unctad_stale = True
+            else:
+                unctad_doc = doc
+        except Exception as e:
+            print(f"UNCTAD snapshot unreadable ({e}); publishing "
+                  "PortWatch without UNCTAD", file=sys.stderr)
+            unctad_stale = True
     unctad = None
     if unctad_doc:
         # Always stamp the current exact attribution (Data Hub name,
@@ -1434,6 +1581,7 @@ def publish(rows, stamp, force=False, unctad_live=True, offline=False,
                               sort_keys=True).encode()
         unctad = {**unctad_doc, "raw_sha256": hashlib.sha256(upayload).hexdigest(),
                   "license_url": UNCTAD_LICENSE_URL,
+                  "scope": dict(UNCTAD_SCOPE),
                   "stale": unctad_stale}
     summary = (merge_summary(base_summary, rows, stamp, sha,
                              unctad=unctad)
@@ -1642,6 +1790,7 @@ def rebuild_from_summary():
     if unctad:
         unctad["attribution"] = UNCTAD_ATTRIBUTION
         unctad["license_url"] = UNCTAD_LICENSE_URL
+        unctad["scope"] = dict(UNCTAD_SCOPE)
         if unctad.get("raw_file"):
             unctad_raw_name = Path(unctad["raw_file"]).name
             uraw = ROOT / unctad["raw_file"]
