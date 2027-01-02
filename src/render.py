@@ -94,6 +94,20 @@ def _julnov(s, latest, prev, months=range(7, 12)):
             "growth_pct": 100 * (totals[latest] / totals[prev] - 1)}
 
 
+def _story_year(s, years):
+    """Year the narrative is anchored to: the most recent year with a
+    complete Jul-Nov window. Early in a new year (first 2027 refresh,
+    data to ~2027-01-01) the latest year has no complete months yet,
+    so anchoring the lede/growth/port cards to it would publish a
+    few January calls against the full ramp year and relabel the
+    2025 AIS-coverage expansion as happening in 2026. The partial
+    latest year still shows in charts/tables with its date."""
+    for y in sorted(years, reverse=True):
+        if _julnov(s, y, str(int(y) - 1)) is not None:
+            return y
+    return years[-1] if years else (s.get("date_max") or "2026")[:4]
+
+
 def _fmt_k(n):
     """Tonnes/call at honest precision (~5.3k), never fake-exact."""
     if n is None:
@@ -145,11 +159,12 @@ def _data(s):
               "latakia": series(u["plsci"]["SYLTK"]),
               "tartus": series(u["plsci"]["SYTTS"])}
     latest_y = max(yearly["latakia"]) if yearly["latakia"] else (s.get("date_max") or "2026")[:4]
-    total_latest = sum(yearly[k].get(latest_y, 0) for _, k, _ in PORTS) or 1
+    story_y = _story_year(s, sorted(yearly["latakia"]))
+    total_latest = sum(yearly[k].get(story_y, 0) for _, k, _ in PORTS) or 1
     # type counts for latest year from monthly derivatives
     type_counts = {key: {} for _, key, _ in PORTS}
     for row in s.get("monthly") or []:
-        if row["month"].startswith(latest_y):
+        if row["month"].startswith(story_y):
             key = pid2key[row["portid"]]
             for t, _ in TYPE_AR:
                 type_counts[key][t] = type_counts[key].get(t, 0) + int(
@@ -170,9 +185,14 @@ def _data(s):
                   "منها بدء رصد الميناء فعلياً في 2025.",
     }
     for pid, key, name in PORTS:
-        calls = yearly[key].get(latest_y, 0)
-        prev_same = ((yoy.get("ports") or {}).get(pid) or {}).get(
-            "prev_same_period")
+        calls = yearly[key].get(story_y, 0)
+        if str(yoy.get("latest_year")) == story_y:
+            prev_same = ((yoy.get("ports") or {}).get(pid) or {}).get(
+                "prev_same_period")
+        else:
+            # story year already complete in the data; its same-period
+            # comparison is the full previous year
+            prev_same = yearly[key].get(str(int(story_y) - 1), 0)
         growth = (100 * (calls / prev_same - 1)) if prev_same else 0
         detail[key] = {
             "calls": calls,
@@ -182,7 +202,7 @@ def _data(s):
             "y2025": yearly[key].get("2025", 0),
             "y2024": yearly[key].get("2024", 0),
             "blurb": blurbs[key].format(
-                calls=_fmt(calls), y=latest_y,
+                calls=_fmt(calls), y=story_y,
                 y2024=_fmt(yearly[key].get("2024", 0))),
             "types": sorted(([ar, type_counts[key].get(t, 0)]
                              for t, ar in TYPE_AR),
@@ -208,7 +228,7 @@ def _data(s):
              for a in s.get("official_audit") or []]
     derived = []
     for pid, key, name in PORTS:
-        v = ((s.get("derived") or {}).get("ports") or {}).get(pid) or {"calls": yearly[key].get(latest_y,0), "type_shares_pct": {t:0 for t,_ in TYPE_AR}, "est_tonnes_per_call": 0, "calls_13w":0, "calls_13w_prev_year":0, "calls_13w_yoy_pct": None, "tanker_last_visible_date": None, "tanker_call_days_12m":0}
+        v = ((s.get("derived") or {}).get("ports") or {}).get(pid) or {"calls": yearly[key].get(story_y,0), "type_shares_pct": {t:0 for t,_ in TYPE_AR}, "est_tonnes_per_call": 0, "calls_13w":0, "calls_13w_prev_year":0, "calls_13w_yoy_pct": None, "tanker_last_visible_date": None, "tanker_call_days_12m":0}
         shares = v["type_shares_pct"]
         top_t = max(shares, key=shares.get)
         top_ar = dict(TYPE_AR)[top_t]
@@ -249,6 +269,10 @@ def _data(s):
             "detail": detail,
             "audit": audit, "derived": derived,
             "meta": {"latestYear": latest_y,
+                     "storyYear": story_y,
+                     "storyDateLabelAr": _ar_date(
+                         s.get("date_max") if story_y == latest_y
+                         else f"{story_y}-12-31"),
                      "dateMax": s.get("date_max") or "",
                      "dateLabelAr": _ar_date(s.get("date_max")),
                      "baniasOfficial": ban["official"],
@@ -290,27 +314,28 @@ def render_site(s):
     yearly = data["yearly"]
     years = sorted(yearly["latakia"]) or [(s.get("date_max") or "2026")[:4]]
     latest_y, first_y = years[-1], years[0]
-    prev_y = str(int(latest_y) - 1)
-    base_y = str(int(latest_y) - 2)  # pre-ramp year in the narrative
-    total = sum(yearly[k].get(latest_y, 0) for _, k, _ in PORTS)
+    story_y = _story_year(s, years)
+    prev_y = str(int(story_y) - 1)  # AIS-coverage ramp year (2025)
+    base_y = str(int(story_y) - 2)  # pre-ramp year in the narrative
+    total = sum(yearly[k].get(story_y, 0) for _, k, _ in PORTS)
 
     def coast(year):
         return sum(yearly[k].get(year, 0) for _, k, _ in PORTS)
 
-    def port_calls(key, year=latest_y):
+    def port_calls(key, year=story_y):
         return yearly[key].get(year, 0)
 
     yoy = s.get("yoy_same_period") or {}
     coast_yoy = yoy.get("coast") or {}
     prev_same = coast_yoy.get("prev_same_period")
     growth_yoy = coast_yoy.get("growth_pct")
-    jn = _julnov(s, latest_y, prev_y)
+    jn = _julnov(s, story_y, prev_y)
     # Sensitivity: neighbouring complete-month windows beside the
     # Jul-Nov headline, so the window choice is not a hidden lever.
     _windows = [("حزيران–تشرين الثاني", range(6, 12)),
                 ("آب–تشرين الثاني", range(8, 12)),
                 ("أيلول–تشرين الثاني", range(9, 12))]
-    _sens = [(label, _julnov(s, latest_y, prev_y, months))
+    _sens = [(label, _julnov(s, story_y, prev_y, months))
              for label, months in _windows]
     _sens = [(label, w) for label, w in _sens if w]
     if _sens:
@@ -333,14 +358,14 @@ def render_site(s):
     # year comes from the audit item itself, never from the latest
     # data year -- a 2027 refresh must not relabel it "H1 2027".
     _h1_year = "".join(c for c in str(audit0.get("label") or "")
-                       if c.isdigit())[-4:] or latest_y
+                       if c.isdigit())[-4:] or story_y
     ban = _banias_audit(s)
     date_max = s.get("date_max") or ""
     # Latakia container share, latest year, from monthly derivatives
     lat_cont = sum(int(r.get("container") or 0)
                    for r in s.get("monthly") or []
                    if r["portid"] == "port26"
-                   and r["month"].startswith(latest_y))
+                   and r["month"].startswith(story_y))
     lat_calls = port_calls("latakia")
     # UNCTAD latest + concordance (signed %, counts beside them)
     u = (s.get("unctad") or {}).get("data") or {
@@ -431,10 +456,32 @@ def render_site(s):
     jump_monthly = jump.get("monthly_coast_2025") or {}
     two_year = next((a for a in audit
                      if a.get("id") == "two_years_lat_tart"), {})
+    # Name both same-period windows explicitly on the page: the
+    # denominator is prev-year Jan 1..prev_cutoff (e.g. 785 calls
+    # 2025-01-01..2025-12-18), not the prev full year. Fall back to
+    # the same month-day a year before as_of if an older summary
+    # lacks prev_cutoff (Feb 29 -> Feb 28, as in build.py).
+    _yoy_latest_y = str(yoy.get("latest_year") or latest_y)
+    _yoy_prev_y = str(yoy.get("prev_year")
+                      or int(_yoy_latest_y) - 1)
+    _yoy_as_of = yoy.get("as_of") or date_max
+    _yoy_prev_cutoff = yoy.get("prev_cutoff") or (
+        f"{_yoy_prev_y}-02-28" if str(_yoy_as_of)[5:10] == "02-29"
+        else f"{_yoy_prev_y}-{str(_yoy_as_of)[5:10]}")
     subs = {
         "__DATA_JSON__": json.dumps(data, ensure_ascii=False),
         "__DATE_MAX__": date_max,
-        "__DATE_AR__": _ar_date(date_max),
+        "__DATE_AR__": _ar_date(date_max if story_y == latest_y
+                                else f"{story_y}-12-31"),
+        "__DATE_MAX_AR__": _ar_date(date_max),
+        "__STORY_YEAR__": story_y,
+        "__TOTAL_YTD__": _fmt(coast(latest_y)),
+        "__YOY_LATEST_START__": f"{_yoy_latest_y}-01-01",
+        "__YOY_AS_OF__": _yoy_as_of,
+        "__YOY_PREV_START__": f"{_yoy_prev_y}-01-01",
+        "__YOY_PREV_CUTOFF__": _yoy_prev_cutoff,
+        "__YOY_PREV_YEAR__": _yoy_prev_y,
+        "__TOTAL_YOY_PREV_FULL__": _fmt(coast(_yoy_prev_y)),
         "__DATE_MD__": date_max[5:],
         "__FETCHED__": (s.get("fetched_at") or "")[:10],
         "__FIRST_YEAR__": first_y,
@@ -700,8 +747,8 @@ footer a.src-link{display:inline-block;padding:12px 6px;margin:-12px -6px}
       <h2>الخلاصة</h2>
       <p class="lede">سجّلت بيانات AIS <b>__TOTAL__ نداءً</b> في الموانئ الثلاثة حتى __DATE_AR__، مقابل __TOTAL_BASE__ نداءً في عام __BASE_YEAR__ بأكمله. لا يجوز عزو الفرق كله إلى نمو الحركة: تغطية AIS توسّعت خلال __PREV_YEAR__، فدخلت في العدّ سفن كانت تمرّ سابقاً من دون أن تظهر. لذلك تُعرض مقارنتان للنمو بدل رقم واحد، وتُقارن النتائج بالأرقام الرسمية في قسم المقارنة مع الأرقام الرسمية.</p>
       <ul class="findings">
-        <li><b>النمو الأقرب للمقارنة: أشهر كاملة.</b> ‏__GROWTH_JULNOV__ في أشهر تموز–تشرين الثاني (__JULNOV_PAIR__ نداءً مرئياً)، وهي المقارنة المقدَّمة لأنها تستبعد أشهر __PREV_YEAR__ الأولى حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك. __SENSITIVITY__ أما مقارنة الفترة نفسها من السنتين فتعطي __GROWTH_YOY__ (__TOTAL__ مقابل __PREV_SAME__ حتى __DATE_AR__؛ وبلغ مجموع __PREV_YEAR__ كاملة __TOTAL_PREV_FULL__)، وهي أشد تلوثاً بانكشاف التغطية فتُعرض سياقاً لا عنواناً.</li>
-        <li><b>طرطوس: __TARTUS_CALLS__ نداءً.</b> يمثّل ذلك __TARTUS_SHARE__% من مجموع __LATEST_YEAR__ المرئي، مقابل __TARTUS_BASE__ نداءً فقط في __BASE_YEAR__. بدأ رصد الميناء يتحسّن في __PREV_YEAR__، لذا لا يمكن فصل أثر التغطية عن تغيّر الحركة الفعلية في هذه القفزة.</li>
+        <li><b>النمو الأقرب للمقارنة: أشهر كاملة.</b> ‏__GROWTH_JULNOV__ في أشهر تموز–تشرين الثاني (__JULNOV_PAIR__ نداءً مرئياً)، وهي المقارنة المقدَّمة لأنها تستبعد أشهر __PREV_YEAR__ الأولى حين كانت التغطية أضعف بوضوح، لكنها لا تثبت أن التغطية ثبتت بعد ذلك. __SENSITIVITY__ أما مقارنة الفترة نفسها من السنتين فتعطي __GROWTH_YOY__ (نداءات AIS المرئية في الموانئ الثلاثة: __TOTAL_YTD__ من <bdi>__YOY_LATEST_START__</bdi> إلى <bdi>__YOY_AS_OF__</bdi> مقابل __PREV_SAME__ من <bdi>__YOY_PREV_START__</bdi> إلى <bdi>__YOY_PREV_CUTOFF__</bdi>؛ وبلغ مجموع __YOY_PREV_YEAR__ كاملة __TOTAL_YOY_PREV_FULL__)، وهي أشد تلوثاً بانكشاف التغطية فتُعرض سياقاً لا نمواً فعلياً ولا عنواناً.</li>
+        <li><b>طرطوس: __TARTUS_CALLS__ نداءً.</b> يمثّل ذلك __TARTUS_SHARE__% من مجموع __STORY_YEAR__ المرئي، مقابل __TARTUS_BASE__ نداءً فقط في __BASE_YEAR__. بدأ رصد الميناء يتحسّن في __PREV_YEAR__، لذا لا يمكن فصل أثر التغطية عن تغيّر الحركة الفعلية في هذه القفزة.</li>
         <li><b>اللاذقية والحاويات.</b> بلغ المجموع __LATAKIA_CALLS__ نداء، منها __LATAKIA_CONTAINER__ لسفن حاويات، أي __LATAKIA_CONTAINER_SHARE__% من نداءات الميناء المرئية.</li>
         <li><b>بانياس: صفر ناقلات.</b> لم يتجاوز المجموع المرئي __BANIAS_CALLS__ نداءً، ولم تظهر أي ناقلة: <b>__BANIAS_AIS__ من __BANIAS_OFFICIAL__</b> في الأرقام الرسمية لفترة المقارنة. الغياب هنا غياب إشارة — الناقلات مطفأة أو غير ملتقطة — ولا يدل على توقف الإمداد.</li>
         <li><b>فجوة مقابل الرسمي.</b> في اللاذقية وطرطوس معاً، عادلت النداءات المرئية في النصف الأول من __H1_YEAR__ نسبة __COVERAGE_H1__ من الرقم الرسمي (__AIS_H1__ نداء AIS مرئياً من __OFF_H1__ سفينة في الرقم الرسمي؛ تعريف «السفينة» الرسمي غير موثّق في المصدر المنشور، فقد لا يطابق نداء AIS واحداً لواحد). لا مقام رسمي لكل ميناء على حدة، فلا نعرف توزيع الفجوة بين اللاذقية وطرطوس، ولا تُحسب تغطية لكل سنة منفردة (الجدول ١).</li>
@@ -731,7 +778,7 @@ footer a.src-link{display:inline-block;padding:12px 6px;margin:-12px -6px}
       <figure>
         <p class="fig-title"><span class="fig-no">الشكل ٢ •</span> النداءات المرئية، __FIRST_YEAR__–__LATEST_YEAR__</p>
         <p class="panel-label">أ. المجموع السنوي بحسب الميناء</p>
-        <p class="panel-sub">نداءات مرئية في السنة؛ __LATEST_YEAR__ حتى __DATE_AR__</p>
+        <p class="panel-sub">نداءات مرئية في السنة؛ __LATEST_YEAR__ حتى __DATE_MAX_AR__</p>
         <div class="chart-scroll" tabindex="0" role="region" aria-label="رسم قابل للتمرير أفقياً على الشاشات الضيقة"><svg class="chart" id="yearChart" viewBox="0 0 860 340" role="img" aria-label="أعمدة سنوية للنداءات المرئية حسب الميناء"></svg></div><p class="scroll-hint">مرّر الرسم أفقياً لقراءة التسميات.</p>
         <p class="panel-label">ب. المجموع الشهري منذ __BASE_YEAR__</p>
         <p class="panel-sub">أعمدة مكدّسة بحسب الميناء؛ عمود الشهر الأخير مخطَّط لأنه جزئي حتى __DATE_MAX__ ولا يُقارن بشهر كامل. النقر على اسم ميناء يخفيه أو يعيده.</p>
@@ -1001,7 +1048,7 @@ function drawMonthly(){
   const box=document.getElementById('portColumns');
   box.innerHTML=PORTS.map(p=>{const d=DATA.detail[p.id];
     const types=d.types.map(t=>`<div class="typebar"><span>${t[0]}</span><span class="track"><span class="fill" style="width:${d.calls?(t[1]/d.calls*100).toFixed(1):0}%;background:${p.color}"></span></span><span class="n">${fmt(t[1])} · ${d.calls?(t[1]/d.calls*100).toFixed(1):'0.0'}%</span></div>`).join('');
-    return `<article class="port-col${p.id==='banias'?' banias':''}"><h3>${p.name}</h3><p class="port-big" style="color:${p.color}">${fmt(d.calls)}</p><p class="port-cap">نداء مرئي في ${DATA.meta.latestYear} حتى ${DATA.meta.dateLabelAr} · ${d.share}% من المرئي على الساحل</p><p>${d.blurb}</p><div class="typebars">${types}</div>${d.warn?`<p class="note" style="color:#a84307"><b>تنبيه:</b> ${d.warn}</p>`:''}</article>`;}).join('');
+    return `<article class="port-col${p.id==='banias'?' banias':''}"><h3>${p.name}</h3><p class="port-big" style="color:${p.color}">${fmt(d.calls)}</p><p class="port-cap">نداء مرئي في ${DATA.meta.storyYear} حتى ${DATA.meta.storyDateLabelAr} · ${d.share}% من المرئي على الساحل</p><p>${d.blurb}</p><div class="typebars">${types}</div>${d.warn?`<p class="note" style="color:#a84307"><b>تنبيه:</b> ${d.warn}</p>`:''}</article>`;}).join('');
 })();
 
 /* ---- Audit chart ---- */

@@ -368,6 +368,19 @@ def test_workflow_documented_no_secrets():
     assert "cron:" in wf and "workflow_dispatch" in wf
     assert "secrets." not in wf
     assert "src/build.py --check" in wf
+    # alert must fire on timeout/cancellation too, and must not claim
+    # the shrink guard acted when e.g. the Tests step failed first
+    # (run 52745914352, 2026-12-30)
+    assert "failure() || cancelled()" in wf
+    assert "left untouched by the shrink guard" not in wf
+    # The active workflow is copied by hand in the web editor, so a
+    # stale .github snapshot (Monday cron / 20-min timeout, caught
+    # 2026-12-31) must never ride along in a push. Assert schedule
+    # and timeout parity only: full equality would fail between the
+    # docs merge and the manual copy of the alert fix.
+    active = (R / ".github/workflows/weekly-refresh.yml").read_text()
+    assert 'cron: "23 4 * * 3"' in active
+    assert "timeout-minutes: 120" in active
 
 
 def _assert_quarter_series(series):
@@ -1083,14 +1096,63 @@ def test_ais_coverage_by_year_exact_denominator_unlocks_coverage():
 
 
 def test_pedant_final_ports_items():
+    # Regression (2026-12-30 weekly run 52745914352): this test pinned
+    # the snapshot's +22.7%/+60.5% and sensitivity percentages, so the
+    # first legitimate refresh (data to 2026-12-25, same-period growth
+    # +60.7%) failed the Tests gate and blocked publishing -- exactly
+    # what the module policy above forbids. Recompute every percentage
+    # from the summary's own monthly derivatives instead.
+    import calendar as _cal
     h = (R / "site/index.html").read_text()
-    readme = (R / "README.md").read_text()
     audit_doc = (R / "docs/AUDIT.md").read_text()
-    assert "مدى حساسية النوافذ المجاورة" in h
-    for frag in ("حزيران–تشرين الثاني +27.2%", "آب–تشرين الثاني +27.7%",
-                 "أيلول–تشرين الثاني +31.0%"):
-        assert frag in h and frag.split(" ")[-1] in readme
-    assert h.index("+22.7%") < h.index("+60.5%")
+    s = summary()
+    latest, prev = s["date_max"][:4], str(int(s["date_max"][:4]) - 1)
+
+    def window_pct(months):
+        totals = {}
+        for year in (prev, latest):
+            total = 0
+            for mo in months:
+                rows = [m for m in s["monthly"]
+                        if m["month"] == f"{year}-{mo:02d}"]
+                if len(rows) != len(build.PORTS) or any(
+                        (m.get("days") or 0)
+                        < _cal.monthrange(int(year), mo)[1]
+                        for m in rows):
+                    return None
+                total += sum(m["portcalls"] or 0 for m in rows)
+            totals[year] = total
+        if not totals[prev]:
+            return None
+        return 100 * (totals[latest] / totals[prev] - 1)
+
+    windows = [(label, window_pct(months)) for label, months in
+               (("حزيران–تشرين الثاني", range(6, 12)),
+                ("آب–تشرين الثاني", range(8, 12)),
+                ("أيلول–تشرين الثاني", range(9, 12)))]
+    if any(pct is not None for _, pct in windows):
+        # early in a new year no complete-month window exists yet and
+        # the renderer omits the sensitivity line entirely
+        assert "مدى حساسية النوافذ المجاورة" in h
+        for label, pct in windows:
+            if pct is not None:
+                assert f"{label} {pct:+.1f}%" in h
+    headline = window_pct(range(7, 12))  # Jul-Nov complete months
+    growth = s["yoy_same_period"]["coast"]["growth_pct"]
+    if headline is not None:
+        # complete-months headline first, same-period context after it
+        assert f"{headline:+.1f}%" in h and f"{growth:+.1f}%" in h
+        if f"{headline:+.1f}%" != f"{growth:+.1f}%":
+            assert h.index(f"{headline:+.1f}%") < h.index(f"{growth:+.1f}%")
+    # The same-period denominator window is named explicitly on the
+    # page (prev-year Jan 1..prev_cutoff, e.g. 2025-01-01..2025-12-18
+    # for the 785 denominator), derived from the summary so a refresh
+    # cannot break it; context, never actual growth or a headline.
+    yoy = s["yoy_same_period"]
+    assert f"{yoy['latest_year']}-01-01" in h and yoy["as_of"] in h
+    assert f"{yoy['prev_year']}-01-01" in h
+    assert yoy["prev_cutoff"] in h
+    assert "سياقاً لا نمواً فعلياً ولا عنواناً" in h
     assert "PORTS[j].id==='banias'&&v===0" in h and "'—'" in h
     assert "v>0?el('circle'" in h and "لا نداء مرئياً" in h
     assert "partialHatch" in h and "جزئي" in h
@@ -1099,8 +1161,10 @@ def test_pedant_final_ports_items():
     assert "ميناء الحاويات الرئيسي" not in h
     assert "أكبر تغيّر مرئي على الساحل" in h
     assert "أكبر تغيّر على الساحل" not in h
-    assert "2,909 أيام × 3 موانئ = 8,727" in audit_doc
-    assert "8,727 صف يومي" not in audit_doc
+    # AUDIT.md is a dated snapshot; assert its arithmetic, not its date
+    m = re.search(r"([\d,]+) أيام × 3 موانئ = ([\d,]+)", audit_doc)
+    assert m and int(m.group(1).replace(",", "")) * 3 == \
+        int(m.group(2).replace(",", ""))
     assert "590 نداء AIS مرئياً من 945 سفينة" in h
     assert "لا مقام رسمي لكل ميناء على حدة" in h
     assert "تعريف «السفينة» الرسمي غير موثّق" in h
@@ -1135,6 +1199,49 @@ def test_h1_year_label_and_no_doubled_nahw():
     assert "نحو نحو" not in h
     # the half-year audit is H1 2026 whatever the latest data year is
     assert h.count("النصف الأول من 2026") >= 2
+
+
+def test_new_year_refresh_keeps_narrative_on_last_complete_year():
+    # Regression (2026-12-31 year-rollover audit): the first refresh
+    # with date_max in a new year (2027-01-01) anchored the lede,
+    # Jul-Nov headline and port cards to that partial year -- a few
+    # January calls against the full ramp year, Jul-Nov rendered as
+    # an em dash, and the 2025 AIS-coverage expansion relabelled as
+    # happening in 2026. Narrative must stay on the most recent year
+    # with a complete Jul-Nov window; the partial year still shows
+    # in charts/tables with its own date.
+    import copy
+    import render as render_mod
+    s = summary()
+    y = s["date_max"][:4]
+    if render_mod._julnov(s, y, str(int(y) - 1)) is None:
+        return  # story year is already an earlier year; nothing to add
+    ny = str(int(y) + 1)
+    s2 = copy.deepcopy(s)
+    s2["date_max"] = f"{ny}-01-01"
+    for name in s2["yearly_portcalls"]:
+        s2["yearly_portcalls"][name][ny] = 2
+    pids = sorted({m["portid"] for m in s2["monthly"]})
+    for pid in pids:
+        s2["monthly"].append({"portid": pid, "month": f"{ny}-01",
+                              "days": 1, "portcalls": 2,
+                              "container": 1, "tanker": 0})
+    s2["yoy_same_period"] = {
+        "latest_year": ny, "prev_year": y, "as_of": f"{ny}-01-01",
+        "prev_cutoff": f"{y}-01-01",
+        "coast": {"latest": 6, "prev_same_period": 3,
+                  "prev_full_year": 0, "growth_pct": 100.0},
+        "ports": {pid: {"latest": 2, "prev_same_period": 1,
+                        "prev_full_year": 0, "growth_pct": 100.0}
+                  for pid in pids}}
+    h = render_mod.render_site(s2)
+    ramp = str(int(y) - 1)
+    assert f"توسّعت خلال {ramp}" in h
+    assert f"توسّعت خلال {y}" not in h
+    assert f"من مجموع {y} المرئي" in h
+    assert '"storyYear": "' + y + '"' in h
+    # Jul-Nov headline is the story year's, never an em dash
+    assert "تموز–تشرين الثاني (—" not in h
 
 
 # --- PortWatch fetch resilience (2026-12-28 quota 429) ------------------
