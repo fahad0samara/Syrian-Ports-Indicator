@@ -957,6 +957,21 @@ def test_concordance_tonnes_and_13w_window_on_site():
     assert "على أساس سنوي" in h and "من ربع إلى ربع" in h
     for r in rows:  # AIS counts beside the percentages
         assert f"{int(round(r['ais'])):,}" in h
+    # Year-ago base counts beside every YoY container percent, recomputed
+    # from the published monthly derivatives alone (2027-01-02): the
+    # percent must be recomputable from the page, never travel base-less.
+    y, q = (int(x) for x in quarter.split("-Q"))
+    def _cont(pid, yy, qq):
+        months = [f"{yy}-{m:02d}" for m in range((qq - 1) * 3 + 1, qq * 3 + 1)]
+        return sum(int(r.get("container") or 0) for r in s["monthly"]
+                   if r["month"] in months
+                   and (pid is None or r["portid"] == pid))
+    for pid in (None, "port26", "port2227"):
+        cur, base = _cont(pid, y, q), _cont(pid, y - 1, q)
+        assert base > 0
+        assert f"{cur:,} نداءً" in h and f"مقابل {base:,}" in h, pid
+        pct = f"{100 * (cur / base - 1):+.1f}%".replace("-", "−")
+        assert pct in h, (pid, pct)
     last = s["unctad"]["data"]["lsci_syria"][-1]
     assert f"{last['qoq_pct']:+.1f}%".replace("-", "−") in h  # QoQ shown
     assert "متوسط العالم" not in h  # unsourced =100 claim removed

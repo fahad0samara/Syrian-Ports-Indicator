@@ -602,10 +602,18 @@ def render_site(s):
             if lsci.get("quarter") == "2026-Q3" else ""),
         "__AIS_CONT_COAST__": _fmt(conc.get("سوريا", 0)),
         "__AIS_CONT_COAST_YOY__": _signed_pct(_ais_yoy(None)),
+        # Year-ago base counts beside every YoY container percent, so
+        # the percent is recomputable from the page alone (2027-01-02).
+        "__AIS_CONT_COAST_BASE__": _fmt(
+            _ais_container(None, _prev_quarter(quarter))),
         "__AIS_CONT_LAT__": _fmt(conc.get("اللاذقية", 0)),
         "__AIS_CONT_LAT_YOY__": _signed_pct(_ais_yoy("port26")),
+        "__AIS_CONT_LAT_BASE__": _fmt(
+            _ais_container("port26", _prev_quarter(quarter))),
         "__AIS_CONT_TART__": _fmt(conc.get("طرطوس", 0)),
         "__AIS_CONT_TART_YOY__": _signed_pct(_ais_yoy("port2227")),
+        "__AIS_CONT_TART_BASE__": _fmt(
+            _ais_container("port2227", _prev_quarter(quarter))),
         "__QOQ_SENTENCE__": qoq_sentence,
         "__W13_START__": coast13.get("start")
         or any_port.get("calls_13w_start", ""),
@@ -655,6 +663,14 @@ TEMPLATE = r'''
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مؤشر الموانئ السورية | نداءات AIS في اللاذقية وبانياس وطرطوس</title>
 <meta name="description" content="نداءات السفن المرئية بإشارات AIS في اللاذقية وبانياس وطرطوس، من بيانات IMF PortWatch حتى __DATE_MAX__، مع مقارنة بالأرقام الرسمية ومؤشرات UNCTAD.">
+<link rel="canonical" href="https://fahad0samara.github.io/Syrian-Ports-Indicator/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="مؤشر الموانئ السورية | نداءات AIS في اللاذقية وبانياس وطرطوس">
+<meta property="og:description" content="نداءات السفن المرئية بإشارات AIS في اللاذقية وبانياس وطرطوس، من بيانات IMF PortWatch حتى __DATE_MAX__، مع مقارنة بالأرقام الرسمية ومؤشرات UNCTAD.">
+<meta property="og:url" content="https://fahad0samara.github.io/Syrian-Ports-Indicator/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="مؤشر الموانئ السورية | نداءات AIS في اللاذقية وبانياس وطرطوس">
+<meta name="twitter:description" content="نداءات السفن المرئية بإشارات AIS في اللاذقية وبانياس وطرطوس، من بيانات IMF PortWatch حتى __DATE_MAX__، مع مقارنة بالأرقام الرسمية ومؤشرات UNCTAD.">
 <style>
 :root{
   --navy:#002244; --blue:#00639f; --teal:#007068; --orange:#a84307;
@@ -796,9 +812,11 @@ footer a.src-link{display:inline-block;padding:12px 6px;margin:-12px -6px}
   .titleband,main section,footer{margin-inline:-18px;padding-inline:18px}
   .typebar{grid-template-columns:84px 1fr 88px}
 }
+@media print{.chart-scroll,.tbl-wrap{overflow:visible}.chart-scroll svg.chart{min-width:0}.scroll-hint{display:none!important}table.tbl{font-size:11px}}
 </style>
 </head>
 <body>
+<noscript><p class="disclaimer"><b>بلا جافاسكربت:</b> الرسوم الخمسة وبطاقات الموانئ الثلاثة وجدولا الملحق (٢ و٣) تُبنى بجافاسكربت، فتبقى فارغة هنا — والفراغ مو صفر ولا غياب حركة. الخلاصة والجدول ١ مكتوبان بالصفحة نفسها وبيضلوا ظاهرين بأرقامهم وتحذيراتهم.</p></noscript>
 <a class="skip" href="#summary">تخطَّ إلى الخلاصة</a>
 <div class="toprule"></div>
 <div class="wrap">
@@ -899,7 +917,7 @@ footer a.src-link{display:inline-block;padding:12px 6px;margin:-12px -6px}
         <p class="readout" id="unctadReadout" aria-live="polite">مرّر المؤشر قرب خط لعرض قيمة الربع.</p>
         <p class="src"><b>المصدر: مركز بيانات الأمم المتحدة للتجارة والتنمية (United Nations Trade and Development Data Hub)</b>، UNCTADstat (US.LSCI وUS.PLSCI؛ بيانات MDS Transmodal)، بترخيص CC BY 3.0 IGO، والقيم مشتقة/محوّلة من السلسلة المصدر. __UNCTAD_SOURCE_UPDATED__أحدث ربع __QUARTER_AR__، وسُحبت البيانات في __UNCTAD_FETCHED__. <b>ملاحظة:</b> لا بيانات لطرطوس في النصف الثاني من 2021، وينقطع خطه عند تلك الفترة.</p>
       </figure>
-      <p><b>مقارنة الاتجاهين.</b> UNCTAD مصدر مختلف النطاق: ربعي ويخص الحاويات فقط، وليس شاهداً ثانياً مستقلاً على مجموع نداءات AIS. على أساس سنوي يتقارب المصدران: تغيّر LSCI سوريا __LSCI_YOY__ وتغيّرت نداءات سفن الحاويات المرئية على الساحل __AIS_CONT_COAST_YOY__ (__AIS_CONT_COAST__ نداءً في الربع)؛ وفي اللاذقية بلغت النسبتان __PLSCI_LTK_YOY__ و__AIS_CONT_LAT_YOY__ (__AIS_CONT_LAT__ نداءً). طرطوس استثناء: تغيّر مؤشره __PLSCI_TTS_YOY__ بينما تغيّرت نداءات الحاويات المرئية __AIS_CONT_TART_YOY__ (__AIS_CONT_TART__ نداءً)، على قاعدة صغيرة. __QOQ_SENTENCE__جداول الخطوط المنتظمة شيء، والنداءات المحققة شيء آخر، ولا يقيس أيٌّ منهما الشحن ذاته. الاتجاه السنوي إذاً مدعوم من مصدرين، من دون أن يرقى ذلك إلى تأكيد كامل.</p>
+      <p><b>مقارنة الاتجاهين.</b> UNCTAD مصدر مختلف النطاق: ربعي ويخص الحاويات فقط، وليس شاهداً ثانياً مستقلاً على مجموع نداءات AIS. على أساس سنوي يتقارب المصدران: تغيّر LSCI سوريا __LSCI_YOY__ وتغيّرت نداءات سفن الحاويات المرئية على الساحل __AIS_CONT_COAST_YOY__ (__AIS_CONT_COAST__ نداءً في الربع مقابل __AIS_CONT_COAST_BASE__ في الربع نفسه قبل عام)؛ وفي اللاذقية بلغت النسبتان __PLSCI_LTK_YOY__ و__AIS_CONT_LAT_YOY__ (__AIS_CONT_LAT__ نداءً مقابل __AIS_CONT_LAT_BASE__ قبل عام). طرطوس استثناء: تغيّر مؤشره __PLSCI_TTS_YOY__ بينما تغيّرت نداءات الحاويات المرئية __AIS_CONT_TART_YOY__ (__AIS_CONT_TART__ نداءً مقابل __AIS_CONT_TART_BASE__ قبل عام)، على قاعدة صغيرة. __QOQ_SENTENCE__جداول الخطوط المنتظمة شيء، والنداءات المحققة شيء آخر، ولا يقيس أيٌّ منهما الشحن ذاته. الاتجاه السنوي إذاً مدعوم من مصدرين، من دون أن يرقى ذلك إلى تأكيد كامل.</p>
     </section>
 
     <section id="method">
