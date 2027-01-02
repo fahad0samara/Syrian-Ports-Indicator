@@ -5369,6 +5369,11 @@
   "raw_sha256": "81285451aed05bb1f9adaf03c6a14c0649fd7c3a5bf8ec7b9288bf33ee3f1bde",
   "license_url": "https://creativecommons.org/licenses/by/3.0/igo/",
   "stale": false,
-  "raw_file": "data/raw/unctad_lsci_plsci_2026-12-23.json"
+  "raw_file": "data/raw/unctad_lsci_plsci_2026-12-23.json",
+  "scope": {
+   "frequency": "quarterly",
+   "vessel_scope": "container_only",
+   "measure": "scheduled_connectivity_index"
+  }
  }
 }

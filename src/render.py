@@ -13,6 +13,7 @@ Not a World Bank publication; style reference only, stated on page.
 import calendar as _cal
 import json
 import math as _math
+import re as _re
 
 _MONTHS_AR = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
               "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني",
@@ -147,17 +148,20 @@ def _data(s):
             mmap[row["month"]][pid2key[row["portid"]]] = int(
                 row["portcalls"])
     monthly = [mmap[m] for m in sorted(mmap)]
-    u = (s.get("unctad") or {}).get("data") or {"lsci_syria": [], "plsci": {"SYLTK": [], "SYTTS": []}}
-    quarters = [r["quarter"] for r in u["lsci_syria"]
+    # A missing UNCTAD series must degrade to an empty line / the
+    # no-numbers section, never KeyError the whole page (2027-01-02).
+    u = (s.get("unctad") or {}).get("data") or {}
+    plsci_all = u.get("plsci") or {}
+    quarters = [r["quarter"] for r in u.get("lsci_syria") or []
                 if r["quarter"] >= "2019-Q1"]
 
     def series(rows):
-        m = {r["quarter"]: round(r["index"], 2) for r in rows}
+        m = {r["quarter"]: round(r["index"], 2) for r in rows or []}
         return [m.get(q) for q in quarters]
 
-    unctad = {"quarters": quarters, "lsci": series(u["lsci_syria"]),
-              "latakia": series(u["plsci"]["SYLTK"]),
-              "tartus": series(u["plsci"]["SYTTS"])}
+    unctad = {"quarters": quarters, "lsci": series(u.get("lsci_syria")),
+              "latakia": series(plsci_all.get("SYLTK")),
+              "tartus": series(plsci_all.get("SYTTS"))}
     latest_y = max(yearly["latakia"]) if yearly["latakia"] else (s.get("date_max") or "2026")[:4]
     story_y = _story_year(s, sorted(yearly["latakia"]))
     total_latest = sum(yearly[k].get(story_y, 0) for _, k, _ in PORTS) or 1
@@ -367,23 +371,53 @@ def render_site(s):
                    if r["portid"] == "port26"
                    and r["month"].startswith(story_y))
     lat_calls = port_calls("latakia")
-    # UNCTAD latest + concordance (signed %, counts beside them)
-    u = (s.get("unctad") or {}).get("data") or {
-        "lsci_syria": [], "plsci": {"SYLTK": [], "SYTTS": []}}
-    lsci = u["lsci_syria"][-1] if u.get("lsci_syria") else {
+    # UNCTAD latest + concordance (signed %, counts beside them).
+    # Any missing series -> explicit no-numbers section below; the
+    # placeholders still compute safely so nothing here can raise.
+    u = (s.get("unctad") or {}).get("data") or {}
+    lsci_rows = u.get("lsci_syria") or []
+    lsci = lsci_rows[-1] if lsci_rows else {
         "index": 0, "yoy_pct": None, "qoq_pct": None, "rank": None,
         "quarter": ""}
     plsci = u.get("plsci") or {}
+    unctad_complete = bool(lsci_rows and plsci.get("SYLTK")
+                           and plsci.get("SYTTS"))
+
+    def _shift_quarter(qlabel, back):
+        try:
+            y, q = (int(x) for x in str(qlabel).split("-Q"))
+        except (ValueError, AttributeError):
+            return None
+        idx = y * 4 + (q - 1) - back
+        return f"{idx // 4}-Q{idx % 4 + 1}"
+
+    def _at(rows, qlabel):
+        for r in rows or []:
+            if r.get("quarter") == qlabel:
+                return r.get("index")
+        return None
+
+    def _series_change(rows, back):
+        # Quarter-aligned, not row-count aligned: Tartous has missing
+        # quarters (2021 H2), so rows[-5] is not always a year ago.
+        if not rows:
+            return None
+        base = _at(rows, _shift_quarter(rows[-1].get("quarter"), back))
+        if not base:
+            return None
+        return 100 * (rows[-1]["index"] / base - 1)
 
     def _series_yoy(rows):
-        if len(rows) < 5 or not rows[-5]["index"]:
-            return None
-        return 100 * (rows[-1]["index"] / rows[-5]["index"] - 1)
+        return _series_change(rows, 4)
 
     def _series_qoq(rows):
-        if len(rows) < 2 or not rows[-2]["index"]:
-            return None
-        return 100 * (rows[-1]["index"] / rows[-2]["index"] - 1)
+        return _series_change(rows, 1)
+
+    # Level beside the growth rate, always: the year-ago base and
+    # the previous quarter, so +79.7% never travels alone.
+    lsci_base_q = _shift_quarter(lsci.get("quarter"), 4)
+    lsci_base = _at(lsci_rows, lsci_base_q)
+    lsci_prev = _at(lsci_rows, _shift_quarter(lsci.get("quarter"), 1))
 
     quarter, conc_rows = _concordance_rows(s)
     conc = {r["label"]: r["ais"] for r in conc_rows}
@@ -549,6 +583,23 @@ def render_site(s):
             _series_yoy(plsci.get("SYLTK") or [])),
         "__PLSCI_TTS_YOY__": _signed_pct(
             _series_yoy(plsci.get("SYTTS") or [])),
+        "__LSCI_BASE__": (f"{lsci_base:.1f}" if lsci_base else "—"),
+        "__LSCI_BASE_QUARTER_AR__": _ar_quarter(lsci_base_q),
+        "__LSCI_PREV__": (f"{lsci_prev:.1f}" if lsci_prev else "—"),
+        "__PLSCI_LTK_QUARTER_AR__": _ar_quarter(
+            (plsci.get("SYLTK") or [{}])[-1].get("quarter")),
+        "__PLSCI_TTS_QUARTER_AR__": _ar_quarter(
+            (plsci.get("SYTTS") or [{}])[-1].get("quarter")),
+        "__UNCTAD_FETCHED__": (
+            ((s.get("unctad") or {}).get("fetched_at") or "")[:10]
+            or "—"),
+        # Source-update date verified from the UNCTAD Data Hub bulk
+        # files on 2027-01-02 (latest quarter Q3 2026, no Q4 yet).
+        # Shown only while that quarter is the latest, so a future
+        # quarter can never inherit a stale update date.
+        "__UNCTAD_SOURCE_UPDATED__": (
+            "آخر تحديث للمصدر 28 أيلول 2026؛ "
+            if lsci.get("quarter") == "2026-Q3" else ""),
         "__AIS_CONT_COAST__": _fmt(conc.get("سوريا", 0)),
         "__AIS_CONT_COAST_YOY__": _signed_pct(_ais_yoy(None)),
         "__AIS_CONT_LAT__": _fmt(conc.get("اللاذقية", 0)),
@@ -572,6 +623,28 @@ def render_site(s):
     html = TEMPLATE
     for token, value in subs.items():
         html = html.replace(token, str(value))
+    if not unctad_complete:
+        # Fail closed, in place: same section, same heading, no
+        # numbers, no chart. PortWatch sections are untouched, and
+        # the JS guards below tolerate the missing chart elements.
+        html = _re.sub(
+            r'<section id="unctad">.*?</section>',
+            '<section id="unctad">\n'
+            '      <h2>ربط الحاويات — UNCTAD</h2>\n'
+            '      <p>مصدر مختلف النطاق: مؤشر ربعي لاتصال خطوط '
+            'حاويات مجدولة، حاويات فقط. لا يقيس حجم الشحن ولا '
+            'يقيس الناقلات، ولا تُقارن مستويات البلد والميناء '
+            'مباشرة. إحدى سلاسل UNCTAD (سوريا أو اللاذقية أو '
+            'طرطوس) غير متاحة في هذا التحديث، فلا تُعرض أي أرقام '
+            'هنا حتى تكتمل السلاسل الثلاث؛ أرقام PortWatch أعلاه '
+            'لا تتأثر بهذا القسم ولا تُجمع معه. بانياس غير موجود '
+            'في هذا المؤشر أصلاً.</p>\n'
+            '      <p class="src"><b>المصدر: United Nations Trade '
+            'and Development Data Hub</b>، UNCTADstat (US.LSCI '
+            'وUS.PLSCI؛ بيانات MDS Transmodal)، بترخيص '
+            'CC BY 3.0 IGO.</p>\n'
+            '    </section>',
+            html, count=1, flags=_re.S)
     return html
 
 TEMPLATE = r'''
@@ -817,14 +890,14 @@ footer a.src-link{display:inline-block;padding:12px 6px;margin:-12px -6px}
 
     <section id="unctad">
       <h2>ربط الحاويات — UNCTAD</h2>
-      <p>تنشر UNCTAD مؤشرين ربعيين لخطوط الحاويات المنتظمة: LSCI لسوريا وPLSCI لكل ميناء، استناداً إلى جداول MDS Transmodal، وهي مصدر مختلف تماماً عن إشارات AIS. يقتصران على الحاويات، ولا تصح مقارنة قيمة البلد بقيمة الميناء مباشرة. آخر ربع متاح هو __QUARTER_AR__، أي أقدم قليلاً من بيانات AIS.</p>
+      <p>تنشر UNCTAD مؤشرين ربعيين لاتصال خطوط الحاويات المجدولة: LSCI لسوريا وPLSCI لكل ميناء، من جداول خطوط مجدولة معلنة (بيانات MDS Transmodal عبر UNCTAD)، وهي مصدر مختلف النطاق تماماً عن إشارات AIS. حاويات فقط: لا يقيس حجم الشحن ولا يقيس الناقلات ولا النداءات الفعلية، وخدمة مجدولة قد لا تصل. الأساس 100 هو متوسط الربع الأول من 2023، ولا تُقارن مستويات البلد والميناء مباشرة. آخر ربع متاح هو __QUARTER_AR__، أي أقدم قليلاً من بيانات AIS.</p>
       <figure>
         <p class="fig-title"><span class="fig-no">الشكل ٤ •</span> LSCI وPLSCI، __FIRST_YEAR__–__LATEST_YEAR__</p>
-        <p class="fig-sub">كل سلسلة مطبَّعة إلى 100 في أول ربع لها، فالمحور واحد لكن المقاييس منفصلة ولا تُقارن المستويات بين البلد والميناء؛ القيم الأصلية في التسميات والقراءة. __QUARTER_AR__: سوريا __LSCI__ (المرتبة __LSCI_RANK__ عالمياً؛ __LSCI_YOY__ سنوياً و__LSCI_QOQ__ ربعياً)، اللاذقية __PLSCI_LTK__، طرطوس __PLSCI_TTS__. لا خطوط حاويات منتظمة لبانياس.</p>
+        <p class="fig-sub">كل سلسلة مطبَّعة إلى 100 في أول ربع لها، فالمحور واحد لكن المقاييس منفصلة ولا تُقارن المستويات بين البلد والميناء؛ القيم الأصلية في التسميات والقراءة. __QUARTER_AR__: سوريا __LSCI__ (المرتبة __LSCI_RANK__ عالمياً)، من قاعدة __LSCI_BASE__ في __LSCI_BASE_QUARTER_AR__، أي __LSCI_YOY__ سنوياً من قاعدة منخفضة، لكنه هبط ربعياً __LSCI_QOQ__ من __LSCI_PREV__ في الربع السابق؛ فالنسبة السنوية لا تُقرأ وحدها. الميناءان منفصلان: اللاذقية __PLSCI_LTK__ في __PLSCI_LTK_QUARTER_AR__ (__PLSCI_LTK_YOY__ سنوياً)، وطرطوس __PLSCI_TTS__ في __PLSCI_TTS_QUARTER_AR__ (__PLSCI_TTS_YOY__ سنوياً). بانياس غير موجود في هذا المؤشر أصلاً، فلا قيمة له هنا ولا يعني غيابه صفراً.</p>
         <div class="legend" id="unctadLegend"></div>
         <div class="chart-scroll" tabindex="0" role="region" aria-label="رسم قابل للتمرير أفقياً على الشاشات الضيقة"><svg class="chart" id="unctadChart" viewBox="0 0 860 340" role="img" aria-label="خطوط مؤشرات ربط الحاويات UNCTAD منذ 2019"></svg></div><p class="scroll-hint">مرّر الرسم أفقياً لقراءة التسميات.</p>
         <p class="readout" id="unctadReadout" aria-live="polite">مرّر المؤشر قرب خط لعرض قيمة الربع.</p>
-        <p class="src"><b>المصدر: مركز بيانات الأمم المتحدة للتجارة والتنمية</b>، UNCTADstat (US.LSCI وUS.PLSCI؛ بيانات MDS Transmodal)، بترخيص CC BY 3.0 IGO. سُحبت البيانات في __FETCHED__. <b>ملاحظة:</b> لا بيانات لطرطوس في النصف الثاني من 2021، وينقطع خطه عند تلك الفترة.</p>
+        <p class="src"><b>المصدر: مركز بيانات الأمم المتحدة للتجارة والتنمية (United Nations Trade and Development Data Hub)</b>، UNCTADstat (US.LSCI وUS.PLSCI؛ بيانات MDS Transmodal)، بترخيص CC BY 3.0 IGO، والقيم مشتقة/محوّلة من السلسلة المصدر. __UNCTAD_SOURCE_UPDATED__أحدث ربع __QUARTER_AR__، وسُحبت البيانات في __UNCTAD_FETCHED__. <b>ملاحظة:</b> لا بيانات لطرطوس في النصف الثاني من 2021، وينقطع خطه عند تلك الفترة.</p>
       </figure>
       <p><b>مقارنة الاتجاهين.</b> UNCTAD مصدر مختلف النطاق: ربعي ويخص الحاويات فقط، وليس شاهداً ثانياً مستقلاً على مجموع نداءات AIS. على أساس سنوي يتقارب المصدران: تغيّر LSCI سوريا __LSCI_YOY__ وتغيّرت نداءات سفن الحاويات المرئية على الساحل __AIS_CONT_COAST_YOY__ (__AIS_CONT_COAST__ نداءً في الربع)؛ وفي اللاذقية بلغت النسبتان __PLSCI_LTK_YOY__ و__AIS_CONT_LAT_YOY__ (__AIS_CONT_LAT__ نداءً). طرطوس استثناء: تغيّر مؤشره __PLSCI_TTS_YOY__ بينما تغيّرت نداءات الحاويات المرئية __AIS_CONT_TART_YOY__ (__AIS_CONT_TART__ نداءً)، على قاعدة صغيرة. __QOQ_SENTENCE__جداول الخطوط المنتظمة شيء، والنداءات المحققة شيء آخر، ولا يقيس أيٌّ منهما الشحن ذاته. الاتجاه السنوي إذاً مدعوم من مصدرين، من دون أن يرقى ذلك إلى تأكيد كامل.</p>
     </section>
@@ -1074,12 +1147,14 @@ function drawMonthly(){
 /* ---- UNCTAD lines ---- */
 const uncVisible={lsci:true,latakia:true,tartus:true};
 function drawUnctad(){
-  const svg=document.getElementById('unctadChart');svg.innerHTML='';
+  const svg=document.getElementById('unctadChart');
+  if(!svg)return; /* no-numbers section: nothing to draw */
+  svg.innerHTML='';
   const x0=56,x1=846,y0=20,y1=292;
   // LSCI (country) and PLSCI (port) are different scales: each series
   // is indexed to 100 at its first available quarter before plotting,
   // so the shared axis compares shapes, never levels.
-  const norm=a=>{const base=a.find(v=>v!=null);return a.map(v=>v==null?null:100*v/base);};
+  const norm=a=>{const base=a.find(v=>v!=null);return a.map(v=>v==null||!base?null:100*v/base);};
   const nLsci=norm(DATA.unctad.lsci),nLat=norm(DATA.unctad.latakia),nTart=norm(DATA.unctad.tartus);
   const max=Math.max(50,Math.ceil(Math.max(...[...nLsci,...nLat,...nTart].filter(v=>v!=null))/50)*50);
   grid(svg,x0,x1,y0,y1,max,50);
@@ -1100,9 +1175,13 @@ function drawUnctad(){
     s.data.forEach((v,i)=>{if(v==null){pen=false;return;}
       d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' ';pen=true;});
     el('path',{d,fill:'none',stroke:s.color,'stroke-width':s.width},svg);
-    const li=s.data.length-1;
-    el('circle',{cx:X(li),cy:Y(s.data[li]),r:4,fill:s.color},svg);
-    endLabels.push({s,y:Y(s.data[li]),li});
+    /* last available point, not blindly the last quarter: a port
+       series can lag the country quarter (missing row != zero) */
+    let li=s.data.length-1;while(li>0&&s.data[li]==null)li--;
+    if(s.data[li]!=null){
+      el('circle',{cx:X(li),cy:Y(s.data[li]),r:4,fill:s.color},svg);
+      endLabels.push({s,y:Y(s.data[li]),li});
+    }
     s.data.forEach((v,i)=>{if(v==null)return;
       const c=el('circle',{cx:X(i),cy:Y(v),r:9,fill:'transparent',style:'cursor:pointer'},svg);
       const show=()=>{document.getElementById('unctadReadout').textContent=
@@ -1120,6 +1199,7 @@ function drawUnctad(){
 }
 (function(){
   const lg=document.getElementById('unctadLegend');
+  if(!lg)return; /* no-numbers section */
   [['lsci','سوريا LSCI','#002244'],['latakia','اللاذقية PLSCI','#00639f'],['tartus','طرطوس PLSCI','#007068']]
   .forEach(([id,name,color])=>{
     const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed','true');

@@ -1545,3 +1545,172 @@ def test_incremental_publish_no_advance_then_advance():
                              unctad_live=False,
                              base_summary=base2) == 0
         assert tree_hashes(root) == before
+
+
+# --- UNCTAD hardening (2027-01-02) --------------------------------------
+# Scope is machine-checked data; a missing/refused UNCTAD series must
+# fail closed (snapshot or no-numbers section) and never block or
+# crash the PortWatch publish. Values below are recomputed from the
+# published summary, never pinned to today's snapshot.
+
+def _unctad_section(html):
+    m = re.search(r'<section id="unctad">.*?</section>', html, re.S)
+    assert m, "unctad section missing"
+    return m.group(0)
+
+
+def test_unctad_scope_block_machine_checked():
+    u = summary()["unctad"]
+    assert u["scope"] == {"frequency": "quarterly",
+                          "vessel_scope": "container_only",
+                          "measure": "scheduled_connectivity_index"}
+    assert build.unctad_block_problems(u) == []
+    # forbidden volume/tanker/AIS/raw keys anywhere in the block
+    for key in ("tanker", "tonnes", "teu", "portcalls", "ais",
+                "volume", "raw", "daily"):
+        bad = json.loads(json.dumps(u))
+        bad["data"]["plsci"]["SYLTK"][0][key] = 1
+        assert any("forbidden" in p
+                   for p in build.unctad_block_problems(bad)), key
+    bad = json.loads(json.dumps(u))
+    bad["scope"]["frequency"] = "monthly"
+    assert build.unctad_block_problems(bad)
+    bad = json.loads(json.dumps(u))
+    del bad["scope"]
+    assert build.unctad_block_problems(bad)
+
+
+def test_unctad_validate_rejects_missing_duplicate_nonfinite():
+    data = summary()["unctad"]["data"]
+    assert build.validate_unctad_data(data) == []
+    # missing SYTTS: the old KeyError that killed the weekly publish
+    bad = json.loads(json.dumps(data))
+    del bad["plsci"]["SYTTS"]
+    assert any("SYTTS" in p for p in build.validate_unctad_data(bad))
+    bad = json.loads(json.dumps(data))
+    bad["plsci"]["SYBAN"] = bad["plsci"].pop("SYTTS")  # no Banias row
+    assert build.validate_unctad_data(bad)
+    # duplicate quarter
+    bad = json.loads(json.dumps(data))
+    bad["lsci_syria"].append(dict(bad["lsci_syria"][-1]))
+    assert any("duplicate" in p or "unique" in p
+               for p in build.validate_unctad_data(bad))
+    # non-finite / non-positive / bool / string index, bad quarter
+    for idx in (float("nan"), float("inf"), 0, -1, True, "40.1"):
+        bad = json.loads(json.dumps(data))
+        bad["plsci"]["SYTTS"][-1]["index"] = idx
+        assert build.validate_unctad_data(bad), idx
+    bad = json.loads(json.dumps(data))
+    bad["lsci_syria"][-1]["quarter"] = "2026-09"  # monthly label
+    assert build.validate_unctad_data(bad)
+    bad = json.loads(json.dumps(data))
+    bad["lsci_syria"][-1]["yoy_pct"] = float("inf")
+    assert build.validate_unctad_data(bad)
+
+
+def test_unctad_fetch_refuses_missing_sytts(monkeypatch):
+    data = summary()["unctad"]["data"]
+
+    def fake_csv(table):
+        if table == "US.LSCI":
+            return [{"Economy_Code": "760",
+                     "Quarter_Label": q["quarter"].replace("-", " "),
+                     "M6047_Value": str(q["index"]),
+                     "M4023_Value": "", "M4024_Value": "",
+                     "M8004_Value": ""} for q in data["lsci_syria"]]
+        return [{"Port_Code": "SYLTK",
+                 "Quarter_Label": q["quarter"].replace("-", " "),
+                 "M6047_Value": str(q["index"])}
+                for q in data["plsci"]["SYLTK"]]  # SYTTS absent
+
+    monkeypatch.setattr(build, "_unctad_csv", fake_csv)
+    try:
+        build.fetch_unctad()
+    except RuntimeError as e:
+        assert "SYTTS" in str(e)
+    else:
+        raise AssertionError("missing SYTTS must be refused at fetch")
+
+
+def test_unctad_section_shows_level_base_qoq_ports_attribution():
+    s = summary()
+    sec = _unctad_section((R / "site/index.html").read_text())
+    lsci = s["unctad"]["data"]["lsci_syria"]
+    plsci = s["unctad"]["data"]["plsci"]
+    # level + year-ago base + previous quarter beside the % rates:
+    # the annual rate never travels alone
+    assert f"{lsci[-1]['index']:.1f}" in sec
+    assert f"{lsci[-5]['index']:.1f}" in sec
+    assert f"{lsci[-2]['index']:.1f}" in sec
+    for v in (lsci[-1]["yoy_pct"], lsci[-1]["qoq_pct"]):
+        assert f"{v:+.1f}%".replace("-", "−") in sec
+    # both ports separately, each with its own annual change
+    for code in ("SYLTK", "SYTTS"):
+        rows = plsci[code]
+        assert f"{rows[-1]['index']:.1f}" in sec
+        by_q = {r["quarter"]: r["index"] for r in rows}
+        y, q = rows[-1]["quarter"].split("-Q")
+        base = by_q[f"{int(y) - 1}-Q{q}"]
+        yoy = 100 * (rows[-1]["index"] / base - 1)
+        assert f"{yoy:+.1f}%".replace("-", "−") in sec
+    # scope caveats, base definition, Banias, attribution, dating
+    for phrase in ("مختلف النطاق", "حاويات فقط", "مجدولة",
+                   "لا يقيس حجم الشحن", "لا يقيس الناقلات",
+                   "لا تُقارن مستويات البلد والميناء",
+                   "الربع الأول من 2023",
+                   "بانياس غير موجود في هذا المؤشر",
+                   "United Nations Trade and Development Data Hub",
+                   "CC BY 3.0 IGO",
+                   s["unctad"]["fetched_at"][:10]):
+        assert phrase in sec, phrase
+    # affirmative volume/tanker/second-witness claims stay out
+    assert "ليس شاهداً ثانياً مستقلاً" in sec
+    for phrase in ("يؤكد مجموع", "حركة الناقلات", "حجم الشحن الفعلي",
+                   "لا خطوط حاويات منتظمة لبانياس"):
+        assert phrase not in sec, phrase
+
+
+def test_unctad_missing_series_renders_no_numbers_not_crash():
+    s = summary()
+    level = f"{s['unctad']['data']['lsci_syria'][-1]['index']:.1f}"
+    for mutate in (
+            lambda d: d["unctad"]["data"]["plsci"].pop("SYTTS"),
+            lambda d: d["unctad"]["data"]["plsci"].pop("SYLTK"),
+            lambda d: d["unctad"].pop("data"),
+            lambda d: d.pop("unctad")):
+        bad = json.loads(json.dumps(s))
+        mutate(bad)
+        html = build.render_site(bad)  # must not raise
+        sec = _unctad_section(html)
+        assert "لا تُعرض أي أرقام" in sec
+        assert level not in sec
+        assert "unctadChart" not in sec
+        assert re.findall(r'<section id="([^"]+)"', html) == [
+            "summary", "map", "trend", "ports", "audit", "unctad",
+            "method", "annex"]
+
+
+def test_unctad_failure_never_blocks_portwatch_publish(monkeypatch):
+    rows = make_rows(date(2026, 1, 1), 60)
+    stamp = "2026-03-05T00:00:00+00:00"
+
+    def boom():
+        raise RuntimeError("UNCTAD down")
+
+    monkeypatch.setattr(build, "fetch_unctad", boom)
+    with tmp_root() as root:
+        # live UNCTAD fetch fails, no snapshot: PortWatch publishes
+        assert build.publish(rows, stamp, unctad_live=True) == 0
+        s = json.loads((root / "data/summary.json").read_text())
+        assert "unctad" not in s
+        assert s["total_portcalls"] > 0
+        sec = _unctad_section((root / "index.html").read_text())
+        assert "لا تُعرض أي أرقام" in sec
+        assert build.check() == []
+    with tmp_root() as root:
+        # corrupt snapshot is refused the same way, loudly, no crash
+        (root / "data/raw/unctad_lsci_plsci_2026-01-01.json"
+         ).write_text("{not json")
+        assert build.publish(rows, stamp, unctad_live=True) == 0
+        s = json.loads((root / "data/summary.json").read_text())
+        assert "unctad" not in s
